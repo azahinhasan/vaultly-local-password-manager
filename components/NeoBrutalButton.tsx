@@ -1,4 +1,4 @@
-import { BORDER_WIDTH, RADIUS, SHADOW_OFFSET } from "@/constants/theme";
+import { BORDER_WIDTH, SHADOW_OFFSET } from "@/constants/theme";
 import { useThemeColors } from "@/hooks/use-theme-colors";
 import { StyleProp, StyleSheet, Text, View, ViewStyle, Pressable } from "react-native";
 

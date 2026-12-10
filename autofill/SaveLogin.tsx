@@ -12,6 +12,7 @@ import { usePlatforms } from "@/context/PlatformsContext";
 import { useThemeColors } from "@/hooks/use-theme-colors";
 import { cancelAutofill } from "@/modules/vaultly-autofill";
 import { getReviewBeforeSaving } from "@/utils/autofill-settings";
+import { wasDeleted } from "@/utils/self-destruct";
 import {
   FillTarget,
   classifyIdentifier,
@@ -114,10 +115,12 @@ export function SaveLogin({
 
     setSaving(true);
     setError("");
+    // A wrong main PIN in the prompt above can self-destruct entries; don't save them back.
+    const current = entries.filter((e) => !wasDeleted(e.id));
     try {
       let updated: VaultEntry[];
       if (existing) {
-        updated = entries.map((e) =>
+        updated = current.map((e) =>
           e === existing
             ? {
                 ...e,
@@ -148,7 +151,7 @@ export function SaveLogin({
             ? usernameKind
             : classifyIdentifier(u);
         updated = [
-          ...entries,
+          ...current,
           {
             id: Crypto.randomUUID(),
             platform: name,

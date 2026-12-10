@@ -339,11 +339,11 @@ export default function VaultScreen() {
                       numberOfLines={1}
                       ellipsizeMode="tail"
                     >
-                      {isProtected
+                      {isProtected && !isRevealed
                         ? "Protected · PIN required"
                         : item.username || item.email || item.phone || "No username"}
                     </Text>
-                    {!isProtected && (
+                    {(!isProtected || isRevealed) && (
                       <Text
                         style={[styles.password, { color: colors.text }]}
                         numberOfLines={1}

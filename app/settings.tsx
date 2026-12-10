@@ -47,7 +47,6 @@ import {
   ActivityIndicator,
   AppState,
   Platform,
-  Pressable,
   ScrollView,
   StyleSheet,
   Text,

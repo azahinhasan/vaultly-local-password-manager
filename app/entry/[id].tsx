@@ -608,7 +608,7 @@ export default function EntryFormScreen() {
                 </Text>
                 <Text style={[styles.protectSub, { color: colors.subtext }]}>
                   Silently deletes this login with no warning. Counts wrong
-                  entries of your main PIN and, if set, this login's own PIN.
+                  entries of your main PIN and, if set, this login&apos;s own PIN.
                 </Text>
               </View>
               <ToggleSwitch
