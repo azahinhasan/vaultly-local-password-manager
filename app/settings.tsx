@@ -22,6 +22,7 @@ import {
   type ParsedImport,
 } from "@/utils/vault-export";
 import { importSummary, planImport } from "@/utils/import-merge";
+import { forgetAllBrowsers } from "@/utils/browser-sync";
 import {
   loadEncryptedVault,
   saveEncryptedVault,
@@ -36,6 +37,7 @@ import {
   autofillAvailable,
   isAutofillEnabled,
   openAutofillSettings,
+  syncAvailable,
 } from "@/modules/vaultly-autofill";
 import { pwnedCount } from "@/utils/breach";
 import { Ionicons } from "@expo/vector-icons";
@@ -282,7 +284,8 @@ export default function SettingsScreen() {
 
   const deleteAllData = async () => {
     try {
-      await saveEncryptedVault([], vaultKey);
+      await saveEncryptedVault([], vaultKey, { localOnly: true });
+      await forgetAllBrowsers(); // or the browser would send everything back on its next sync
       setDialog({
         title: "All data deleted",
         message: "Your vault is now empty.",
@@ -604,6 +607,14 @@ export default function SettingsScreen() {
                 {autofillOn ? "On" : "Set up"}
               </Text>,
               "Fill logins in Chrome and other apps",
+            )}
+          {syncAvailable &&
+            row(
+              "sync-outline",
+              "Browser sync",
+              () => router.push("/browser-sync"),
+              <Ionicons name="chevron-forward" size={18} color={colors.subtext} />,
+              "Keep logins in step with Chrome or Brave on the same Wi-Fi",
             )}
           {autofillAvailable &&
             row(

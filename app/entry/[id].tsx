@@ -50,7 +50,7 @@ const YELLOW = "#C8B400";
 export default function EntryFormScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const { vaultKey } = useAuth();
-  const { platforms, markPlatformUsed } = usePlatforms();
+  const { platforms } = usePlatforms();
   const router = useRouter();
   const colors = useThemeColors();
   const [snackbar, showSnackbar] = useSnackbar();
@@ -67,6 +67,8 @@ export default function EntryFormScreen() {
   const [website, setWebsite] = useState("");
   const [password, setPassword] = useState("");
   const [notes, setNotes] = useState("");
+  // Off: this login stays on the phone and is never synced with the browser.
+  const [syncOn, setSyncOn] = useState(true);
   // Protection: needs a PIN to view/use this entry (optionally its own PIN).
   const [requirePin, setRequirePin] = useState(false);
   const [customPin, setCustomPin] = useState<{ salt: string; hash: string } | null>(null);
@@ -107,6 +109,7 @@ export default function EntryFormScreen() {
             setWebsite(existing.website ?? "");
             setPassword(existing.password);
             setNotes(existing.notes ?? "");
+            setSyncOn(!existing.noSync);
             setRequirePin(!!existing.requirePin);
             setCustomPin(existing.customPin ?? null);
             if (existing.deleteAfterWrong) {
@@ -226,9 +229,17 @@ export default function EntryFormScreen() {
     const trimmedPhone = phone.trim();
     const trimmedWebsite = website.trim();
     const trimmedNotes = notes.trim();
+    // Fresh copy: a sync may have changed other logins since this screen opened.
+    let current: VaultEntry[];
+    try {
+      current = await loadEncryptedVault(vaultKey);
+    } catch {
+      setError("Failed to save entry.");
+      return;
+    }
     const updated: VaultEntry[] = isNew
       ? [
-          ...entries,
+          ...current,
           {
             id: Crypto.randomUUID(),
             platform,
@@ -241,9 +252,10 @@ export default function EntryFormScreen() {
             ...(requirePin ? { requirePin: true } : {}),
             ...(requirePin && customPin ? { customPin } : {}),
             ...(wrongLimit ? { deleteAfterWrong: wrongLimit } : {}),
+            ...(syncOn ? {} : { noSync: true }),
           },
         ]
-      : entries.map((entry) =>
+      : current.map((entry) =>
           entry.id === id
             ? {
                 ...entry,
@@ -257,6 +269,7 @@ export default function EntryFormScreen() {
                 requirePin: requirePin || undefined,
                 customPin: requirePin ? (customPin ?? undefined) : undefined,
                 deleteAfterWrong: wrongLimit,
+                noSync: syncOn ? undefined : true,
               }
             : entry,
         );
@@ -265,7 +278,6 @@ export default function EntryFormScreen() {
     try {
       await saveEncryptedVault(updated, vaultKey);
       if (!isNew) await onCustomPinOk(id); // a saved edit starts the wrong-PIN count over
-      await markPlatformUsed(platform);
       finish(isNew ? "Saved to your vault" : "Changes saved");
     } catch {
       setError("Failed to save entry.");
@@ -280,8 +292,9 @@ export default function EntryFormScreen() {
 
     setIsDeleting(true);
     try {
+      const current = await loadEncryptedVault(vaultKey);
       await saveEncryptedVault(
-        entries.filter((entry) => entry.id !== id),
+        current.filter((entry) => entry.id !== id),
         vaultKey,
       );
       finish("Entry deleted");
@@ -547,6 +560,19 @@ export default function EntryFormScreen() {
             ]}
           >
             <View style={styles.protectRow}>
+              <Ionicons name="sync-outline" size={20} color={colors.text} />
+              <View style={styles.protectText}>
+                <Text style={[styles.protectTitle, { color: colors.text }]}>
+                  Sync with my browser
+                </Text>
+                <Text style={[styles.protectSub, { color: colors.subtext }]}>
+                  Off: this login stays only on this phone and is never synced
+                </Text>
+              </View>
+              <ToggleSwitch value={syncOn} onValueChange={setSyncOn} label="Sync with my browser" />
+            </View>
+
+            <View style={[styles.protectRow, styles.protectPin]}>
               <Ionicons name="lock-closed-outline" size={20} color={colors.text} />
               <View style={styles.protectText}>
                 <Text style={[styles.protectTitle, { color: colors.text }]}>

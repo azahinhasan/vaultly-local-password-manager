@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { loginsFromBrowserCsv, parseCsv } from "./csv.ts";
 import { identifierFields, newEntry } from "./entries.ts";
+import { keepUntil, lockOption } from "./lock.ts";
 import { createVault, exportKey, importKey, openVault, sealVault, unlockVault } from "./vault.ts";
 
 test("vault: right password opens, wrong password and tampering fail", async () => {
@@ -74,4 +75,31 @@ test("wait between wrong PINs: none for 4, then 30 s steps up to 5 min", () => {
   assert.equal(throttleMs(5), 30_000);
   assert.equal(throttleMs(6), 60_000);
   assert.equal(throttleMs(50), 300_000);
+});
+
+import { prefixOf, scan, type Probe } from "./scan.ts";
+
+test("scan finds the phone only in ranges that exist, and ignores other devices", async () => {
+  const asked: string[] = [];
+  const probe: Probe = async (address) => {
+    asked.push(address);
+    const ip = address.split(":")[0];
+    if (ip === "192.168.1.37") return { name: "Pixel", phoneId: "p1" };
+    if (ip === "192.168.1.1" || ip === "192.168.1.20") return "alive"; // router, a printer
+    return null; // nothing there
+  };
+  const found = await scan(probe, 47321, { prefixes: ["192.168.1", "10.0.0"], concurrency: 8 });
+  assert.deepEqual(found, [{ address: "192.168.1.37:47321", name: "Pixel", phoneId: "p1" }]);
+  assert.ok(!asked.some((a) => a.startsWith("10.0.0.5"))); // a range with no router isn't scanned
+  assert.equal(asked.filter((a) => a.startsWith("192.168.1.")).length, 254);
+  assert.equal(prefixOf("192.168.1.37:47321"), "192.168.1");
+});
+
+test("lock choice: unknown falls back to 15 min, days expire, never doesn't", () => {
+  assert.equal(lockOption("bogus").value, "15m");
+  assert.equal(lockOption(undefined).idleMs, 15 * 60_000);
+  assert.equal(keepUntil(lockOption("7d"), 1000), 1000 + 7 * 86_400_000);
+  assert.equal(keepUntil(lockOption("never"), 1000), null);
+  assert.equal(lockOption("browser").keepMs, undefined); // stays in session memory only
+  assert.ok(lockOption("close").onClose && !lockOption("close").keepMs);
 });

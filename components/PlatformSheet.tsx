@@ -1,5 +1,4 @@
 import {
-  BrutalChip,
   BrutalIconButton,
   BrutalTextField,
   Monogram,
@@ -12,7 +11,7 @@ import {
 import { BORDER_WIDTH } from "@/constants/theme";
 import { usePlatforms } from "@/context/PlatformsContext";
 import { useThemeColors } from "@/hooks/use-theme-colors";
-import { groupByCategory, recentPlatforms } from "@/utils/vault-filter";
+import { groupByCategory } from "@/utils/vault-filter";
 import { Ionicons } from "@expo/vector-icons";
 import { useEffect, useMemo, useState } from "react";
 import {
@@ -21,7 +20,6 @@ import {
   Modal,
   Platform,
   Pressable,
-  ScrollView,
   SectionList,
   StyleSheet,
   Text,
@@ -55,7 +53,6 @@ export function PlatformSheet({
 
   const q = query.trim();
   const sections = useMemo(() => groupByCategory(platforms), [platforms]);
-  const recents = useMemo(() => recentPlatforms(platforms), [platforms]);
   const matches = useMemo(
     () =>
       q
@@ -202,30 +199,6 @@ export function PlatformSheet({
                   </Text>
                 </View>
               )}
-              ListHeaderComponent={
-                recents.length > 0 ? (
-                  <View style={styles.recents}>
-                    <Text style={[styles.sectionTitle, { color: colors.subtext }]}>
-                      Recently used
-                    </Text>
-                    <ScrollView
-                      horizontal
-                      showsHorizontalScrollIndicator={false}
-                      keyboardShouldPersistTaps="handled"
-                      contentContainerStyle={styles.chips}
-                    >
-                      {recents.map((p) => (
-                        <BrutalChip
-                          key={p.name}
-                          label={p.name}
-                          selected={p.name === selected}
-                          onPress={() => onSelect(p.name)}
-                        />
-                      ))}
-                    </ScrollView>
-                  </View>
-                ) : null
-              }
               contentContainerStyle={styles.listContent}
             />
           )}
@@ -277,14 +250,6 @@ const styles = StyleSheet.create({
   },
   listContent: {
     paddingBottom: 32,
-  },
-  recents: {
-    gap: 8,
-    paddingVertical: 8,
-  },
-  chips: {
-    gap: 8,
-    paddingRight: 20,
   },
   sectionHeader: {
     flexDirection: "row",

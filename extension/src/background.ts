@@ -11,6 +11,19 @@ import {
 import { planImport } from "../../utils/import-merge.ts";
 import { buildRegistry, mainPinVictims, type Registry } from "../../utils/self-destruct-policy.ts";
 import { loginsFromBrowserCsv } from "./csv.ts";
+import { DEFAULT_LOCK, keepUntil, lockOption } from "./lock.ts";
+import {
+  addTombstones,
+  pairCancel,
+  pairConfirm,
+  pairStart,
+  scanForPhones,
+  setAddress,
+  syncInfo,
+  syncNow,
+  unpair,
+  type VaultAccess,
+} from "./sync.ts";
 import { loginOf, newEntry, targetOf } from "./entries.ts";
 import {
   createVault,
@@ -25,9 +38,10 @@ import {
   type StoredVault,
 } from "./vault.ts";
 
-// The vault key lives only in chrome.storage.session (memory; gone when the
-// browser closes, never readable by content scripts) and auto-locks when idle.
-const IDLE_MS = 15 * 60_000;
+// The vault key lives in chrome.storage.session (memory; gone when the browser
+// closes, never readable by content scripts). How long it stays is the user's
+// "Lock Vaultly" choice (lock.ts); only the day/never choices also save it to
+// local storage so it survives a restart.
 const PENDING_MS = 2 * 60_000;
 
 // Web pages (content scripts) may only ask for these. Everything else (listing,
@@ -62,21 +76,62 @@ interface ProtectedFill {
 const stored = async (): Promise<StoredVault | undefined> =>
   (await chrome.storage.local.get("vault")).vault as StoredVault | undefined;
 
-const lock = () => chrome.storage.session.remove(["key", "lastUsed"]);
-
-async function startSession(key: CryptoKey) {
-  await chrome.storage.session.set({ key: await exportKey(key), lastUsed: Date.now() });
+interface Remembered {
+  key: string;
+  /** null = never locks */
+  until: number | null;
 }
 
-async function getKey(): Promise<CryptoKey | null> {
-  const { key, lastUsed } = await chrome.storage.session.get(["key", "lastUsed"]);
-  if (typeof key !== "string") return null;
-  if (Date.now() - Number(lastUsed) > IDLE_MS) {
-    await lock();
-    return null;
+const currentLock = async () => lockOption((await chrome.storage.local.get("lockAfter")).lockAfter ?? DEFAULT_LOCK);
+
+async function lock() {
+  await chrome.storage.session.remove(["key", "lastUsed"]);
+  await chrome.storage.local.remove("remembered");
+}
+
+/** Saves (or forgets) the key on disk to match the "Lock Vaultly" choice. */
+async function applyLockChoice(rawKey: string) {
+  const o = await currentLock();
+  if (o.keepMs) {
+    const remembered: Remembered = { key: rawKey, until: keepUntil(o, Date.now()) };
+    await chrome.storage.local.set({ remembered });
+  } else {
+    await chrome.storage.local.remove("remembered");
   }
-  await chrome.storage.session.set({ lastUsed: Date.now() });
-  return importKey(key);
+}
+
+async function startSession(key: CryptoKey) {
+  const raw = await exportKey(key);
+  await chrome.storage.session.set({ key: raw, lastUsed: Date.now() });
+  await applyLockChoice(raw);
+}
+
+/** touch=false: background syncing doesn't count as use, so idle auto-lock still happens. */
+async function getKey(touch = true): Promise<CryptoKey | null> {
+  const o = await currentLock();
+  const now = Date.now();
+  let { key } = await chrome.storage.session.get("key");
+  const { lastUsed } = await chrome.storage.session.get("lastUsed");
+  if (o.keepMs) {
+    // Day/never choices: the saved key decides, also after a browser restart.
+    const r = (await chrome.storage.local.get("remembered")).remembered as Remembered | undefined;
+    if (!r || (r.until !== null && now > r.until)) {
+      await lock();
+      return null;
+    }
+    if (typeof key !== "string") {
+      key = r.key;
+      await chrome.storage.session.set({ key, lastUsed: now });
+    }
+  } else {
+    if (typeof key !== "string") return null;
+    if (o.idleMs && now - Number(lastUsed) > o.idleMs) {
+      await lock();
+      return null;
+    }
+  }
+  if (touch) await chrome.storage.session.set({ lastUsed: now });
+  return importKey(key as string);
 }
 
 async function needKey(): Promise<CryptoKey> {
@@ -90,16 +145,61 @@ async function load(key: CryptoKey): Promise<Entry[]> {
   return s ? openVault(s, key) : [];
 }
 
-async function save(key: CryptoKey, entries: Entry[]) {
+interface SaveOptions {
+  /** A sync result: saved as-is, no tombstones, no new sync. */
+  fromSync?: boolean;
+  /** "Delete all logins": here only, not on the phone. */
+  localOnly?: boolean;
+}
+
+async function save(key: CryptoKey, entries: Entry[], options: SaveOptions = {}) {
   const s = await stored();
   if (!s) throw new Error("No vault yet.");
+  if (!options.fromSync && !options.localOnly) {
+    // Remember deletions so they reach the phone.
+    const ids = new Set(entries.map((e) => e.id));
+    await addTombstones((await load(key)).filter((e) => !ids.has(e.id) && !e.noSync).map((e) => e.id));
+  }
   await chrome.storage.local.set({ vault: await sealVault(entries, key, s.salt) });
   // Keep the self-destruct list in step with the logins (it's needed while locked).
   const g = await guard();
   g.registry = buildRegistry(entries);
   for (const id of Object.keys(g.entryFails)) if (!entries.some((e) => e.id === id)) delete g.entryFails[id];
   await setGuard(g);
+  if (!options.fromSync) scheduleSync();
 }
+
+// ---- sync with the phone: shortly after each change, every minute, and on demand ----
+const vaultAccess: VaultAccess = { load, save };
+let syncTimer: ReturnType<typeof setTimeout> | undefined;
+
+function scheduleSync() {
+  clearTimeout(syncTimer);
+  syncTimer = setTimeout(backgroundSync, 1500);
+}
+
+/** Automatic sync is on unless turned off in Settings (then only Sync now syncs). */
+const autoSyncOn = async () => (await chrome.storage.local.get("autoSync")).autoSync !== false;
+
+/** Quietly, when unlocked, paired and automatic; problems show in Settings. */
+async function backgroundSync() {
+  const key = await getKey(false);
+  if (!key || !(await autoSyncOn()) || !(await chrome.storage.local.get("syncConfig")).syncConfig) return;
+  await syncNow(key, vaultAccess).catch(() => {});
+}
+
+chrome.alarms.create("sync", { periodInMinutes: 1 });
+// "As soon as I close this popup": the popup holds a port open; it drops when the popup closes.
+chrome.runtime.onConnect.addListener((port) => {
+  if (port.name !== "popup") return;
+  port.onDisconnect.addListener(async () => {
+    if ((await currentLock()).onClose) await lock();
+  });
+});
+
+chrome.alarms.onAlarm.addListener((a) => {
+  if (a.name === "sync") backgroundSync();
+});
 
 // ---- wrong-PIN rules, same as the app ----
 // In local storage so restarting the browser doesn't reset them. No secrets:
@@ -229,7 +329,8 @@ async function handle(msg: Record<string, any>, sender: Sender): Promise<unknown
 
     case "setup": {
       if (await stored()) throw new Error("A vault already exists.");
-      if (String(msg.password).length < 10) throw new Error("Use at least 10 characters.");
+      if (msg.lockAfter) await chrome.storage.local.set({ lockAfter: lockOption(msg.lockAfter).value });
+      if (String(msg.password).length < 8) throw new Error("Use at least 8 characters.");
       const { key, stored: vault } = await createVault(msg.password);
       await chrome.storage.local.set({ vault });
       await startSession(key);
@@ -239,13 +340,27 @@ async function handle(msg: Record<string, any>, sender: Sender): Promise<unknown
     case "unlock": {
       const key = await checkMaster(String(msg.password), null);
       if (!key) throw new Error("Wrong master password.");
+      if (msg.lockAfter) await chrome.storage.local.set({ lockAfter: lockOption(msg.lockAfter).value });
       await startSession(key);
+      scheduleSync();
       return {};
     }
 
     case "lock":
       await lock();
       return {};
+
+    case "getLockAfter":
+      return { lockAfter: (await currentLock()).value };
+
+    case "setLockAfter": {
+      // Changing it while unlocked applies now: saves or forgets the key on disk.
+      const key = await needKey();
+      await chrome.storage.local.set({ lockAfter: lockOption(msg.lockAfter).value });
+      await applyLockChoice(await exportKey(key));
+      await chrome.storage.session.set({ lastUsed: Date.now() });
+      return {};
+    }
 
     case "list":
       return { entries: await load(await needKey()) };
@@ -274,7 +389,8 @@ async function handle(msg: Record<string, any>, sender: Sender): Promise<unknown
     case "wipe": {
       const key = await checkMaster(String(msg.password), await needKey());
       if (!key) throw new Error("Wrong master password.");
-      await save(key, []);
+      await save(key, [], { localOnly: true });
+      await unpair(); // or the phone would send everything back on the next sync
       return {};
     }
 
@@ -307,6 +423,48 @@ async function handle(msg: Record<string, any>, sender: Sender): Promise<unknown
 
     case "removeNeverSave":
       await setNeverList((await neverList()).filter((s) => s !== msg.site));
+      return {};
+
+    case "syncInfo":
+      return { ...(await syncInfo(await needKey())), autoSync: await autoSyncOn() };
+
+    case "setAutoSync":
+      await chrome.storage.local.set({ autoSync: !!msg.on });
+      if (msg.on) scheduleSync();
+      return {};
+
+    case "pairStart":
+      await needKey();
+      return pairStart(String(msg.address));
+
+    case "pairConfirm": {
+      const key = await needKey();
+      await pairConfirm(key);
+      // The phone may not have pressed "Codes match" yet; that error shows in Settings.
+      return syncNow(key, vaultAccess).then(
+        (r) => ({ synced: true, ...r }),
+        (e) => ({ synced: false, problem: e instanceof Error ? e.message : String(e) }),
+      );
+    }
+
+    case "pairCancel":
+      await pairCancel();
+      return {};
+
+    case "syncNow":
+      return syncNow(await needKey(), vaultAccess, true);
+
+    case "scanPhones":
+      await needKey();
+      return { phones: await scanForPhones() };
+
+    case "setSyncAddress":
+      await setAddress(await needKey(), String(msg.address));
+      return {};
+
+    case "unpair":
+      await needKey();
+      await unpair();
       return {};
 
     case "getProtectedFill": {

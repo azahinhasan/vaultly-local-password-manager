@@ -8,6 +8,7 @@ import {
 } from "@noble/ciphers/utils.js";
 import * as Crypto from "expo-crypto";
 import { syncSelfDestructRegistry } from "./self-destruct-registry";
+import { mergeTombstones, type Tombstone } from "./sync-merge";
 
 export interface VaultEntry {
   id: string;
@@ -29,6 +30,10 @@ export interface VaultEntry {
   website?: string;
   /** Custom color for a manually-entered platform; ignored for fixed platforms. */
   color?: string;
+  /** Last change (ms), set on save. When syncing with the browser, the newest change wins. */
+  updatedAt?: number;
+  /** True: stays on this phone only, never synced with the browser. */
+  noSync?: boolean;
 }
 
 interface EncryptedVault {
@@ -62,10 +67,69 @@ export async function decryptVault(
   return JSON.parse(bytesToUtf8(plaintext));
 }
 
+const TOMBSTONES_KEY = "vaultTombstones";
+
+/** Deleted login ids (no secrets), so deletions reach the browser on the next sync. */
+export async function loadTombstones(): Promise<Tombstone[]> {
+  try {
+    return JSON.parse((await AsyncStorage.getItem(TOMBSTONES_KEY)) ?? "[]");
+  } catch {
+    return [];
+  }
+}
+
+export async function saveTombstones(tombstones: Tombstone[]): Promise<void> {
+  // shortcut: never pruned; a few bytes per deleted login. Prune old ones if it ever matters.
+  await AsyncStorage.setItem(TOMBSTONES_KEY, JSON.stringify(tombstones));
+}
+
+/** Same content, ignoring updatedAt and key order. */
+const sameContent = (a: VaultEntry, b: VaultEntry) => {
+  const canon = (e: VaultEntry) =>
+    JSON.stringify(
+      Object.entries(e)
+        .filter(([k, v]) => k !== "updatedAt" && v !== undefined)
+        .sort(([x], [y]) => x.localeCompare(y)),
+    );
+  return canon(a) === canon(b);
+};
+
+interface SaveOptions {
+  /** Saving a sync result: keep its times, add no tombstones. */
+  fromSync?: boolean;
+  /** Erasing the vault: delete here only, not on the browser. */
+  localOnly?: boolean;
+}
+
+/**
+ * Every save goes through here, so this is where changes are dated and
+ * deletions remembered for sync: compared with what was stored before.
+ */
 export async function saveEncryptedVault(
   vault: VaultEntry[],
   key: Uint8Array,
+  options: SaveOptions = {},
 ): Promise<void> {
+  if (!options.fromSync) {
+    // Unreadable with this key (e.g. while changing the PIN): leave times alone.
+    const before = await loadEncryptedVault(key).catch(() => null);
+    if (before) {
+      const now = Date.now();
+      const old = new Map(before.map((e) => [e.id, e]));
+      vault = vault.map((e) => {
+        const prev = old.get(e.id);
+        const changed = prev ? !sameContent(prev, e) : !e.updatedAt;
+        return changed ? { ...e, updatedAt: now } : e;
+      });
+      const ids = new Set(vault.map((e) => e.id));
+      const gone = before.filter((e) => !ids.has(e.id) && !e.noSync);
+      if (gone.length > 0 && !options.localOnly) {
+        await saveTombstones(
+          mergeTombstones(await loadTombstones(), gone.map((e) => ({ id: e.id, deletedAt: now }))),
+        );
+      }
+    }
+  }
   const encrypted = await encryptVault(vault, key);
   await AsyncStorage.setItem(VAULT_STORAGE_KEY, JSON.stringify(encrypted));
   await syncSelfDestructRegistry(vault);

@@ -4,6 +4,7 @@ import { importSummary } from "../../utils/import-merge.ts";
 import { generatePassword } from "../../utils/password.ts";
 import { isValidLimit, MAX_WRONG_LIMIT } from "../../utils/self-destruct-policy.ts";
 import { loginOf, targetOf } from "./entries.ts";
+import { DEFAULT_LOCK, KEEP_WARNING, LOCK_OPTIONS, lockOption } from "./lock.ts";
 import { send } from "./send.ts";
 import { makeEntryPin, type Entry } from "./vault.ts";
 
@@ -35,6 +36,59 @@ const checkbox = (checked: boolean) => h("input", { type: "checkbox", checked })
 const option = (box: HTMLInputElement, title: string, hint: string) =>
   h("label", { class: "check" }, box, h("span", {}, title, h("small", {}, hint)));
 
+/** "Lock Vaultly" choice; warns when the pick keeps the key on disk. */
+function lockPicker(current: string, onChange?: (value: string) => void) {
+  const select = h("select", {}, ...LOCK_OPTIONS.map((o) => h("option", { value: o.value, textContent: o.label })));
+  select.value = current;
+  const warn = h("p", { class: "hint" });
+  const update = () => (warn.textContent = lockOption(select.value).keepMs ? KEEP_WARNING : "");
+  select.onchange = () => {
+    update();
+    onChange?.(select.value);
+  };
+  update();
+  return { select, el: h("label", {}, "Lock Vaultly", select, warn) };
+}
+
+const currentLock = () =>
+  send<{ lockAfter: string }>({ type: "getLockAfter" }).then((r) => r.lockAfter, () => DEFAULT_LOCK);
+
+/**
+ * Themed stand-in for confirm()/prompt(). With `value` it shows a text field and
+ * resolves to what was typed; otherwise to "" on OK. null means cancelled.
+ */
+function ask(message: string, opts: { ok: string; danger?: boolean; value?: string }): Promise<string | null> {
+  return new Promise((resolve) => {
+    const field = opts.value === undefined ? null : h("input", { value: opts.value });
+    const dialog = h("dialog", { class: "ask" });
+    const done = (v: string | null) => {
+      dialog.close();
+      dialog.remove();
+      resolve(v);
+    };
+    const ok = h("button", {
+      class: `btn ${opts.danger ? "danger-fill" : "primary"}`,
+      textContent: opts.ok,
+      onclick: () => done(field ? field.value.trim() : ""),
+    });
+    if (field) field.onkeydown = (e) => {
+      if (e.key === "Enter") ok.click();
+    };
+    dialog.oncancel = (e) => {
+      e.preventDefault(); // Esc: close through done() so the promise settles
+      done(null);
+    };
+    dialog.append(
+      h("p", {}, message),
+      field ?? "",
+      h("div", { class: "row" }, h("button", { class: "btn", textContent: "Cancel", onclick: () => done(null) }), ok),
+    );
+    document.body.append(dialog);
+    dialog.showModal();
+    (field ?? ok).focus();
+  });
+}
+
 async function activeTab() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   return tab;
@@ -60,33 +114,36 @@ async function start() {
   listView();
 }
 
-function setupView() {
-  const pw = h("input", { type: "password", placeholder: "Master password (10+ characters)" });
+async function setupView() {
+  const keep = lockPicker(await currentLock());
+  const pw = h("input", { type: "password", placeholder: "Master password (8+ characters)" });
   const again = h("input", { type: "password", placeholder: "Type it again" });
   const err = errorLine();
   const create = h("button", { class: "btn primary", textContent: "Create vault" });
   create.onclick = () => {
     if (pw.value !== again.value) return void (err.textContent = "The passwords don't match.");
-    send({ type: "setup", password: pw.value }).then(() => listView(), fail(err));
+    send({ type: "setup", password: pw.value, lockAfter: keep.select.value }).then(() => listView(), fail(err));
   };
   show(
     h("h1", {}, "Set up Vaultly"),
     h("p", { class: "hint" }, "Your master password encrypts every login in this browser. There is no way to recover it, so pick one you will remember."),
     pw,
     again,
+    keep.el,
     err,
     create,
   );
 }
 
-function unlockView() {
+async function unlockView() {
+  const keep = lockPicker(await currentLock());
   const pw = h("input", { type: "password", placeholder: "Master password" });
   const err = errorLine();
   const go = h("button", { class: "btn primary", textContent: "Unlock" });
   const unlock = () => {
     go.disabled = true;
     err.textContent = "";
-    send({ type: "unlock", password: pw.value })
+    send({ type: "unlock", password: pw.value, lockAfter: keep.select.value })
       .then(() => start(), fail(err))
       .finally(() => (go.disabled = false));
   };
@@ -95,7 +152,7 @@ function unlockView() {
   pw.onkeydown = (e) => {
     if (e.key === "Enter") unlock();
   };
-  show(h("h1", {}, "Vaultly is locked"), pw, err, go);
+  show(h("h1", {}, "Vaultly is locked"), pw, keep.el, err, go);
 }
 
 /**
@@ -206,7 +263,7 @@ async function listView(message = "") {
       { class: "top" },
       h("h1", {}, "Vaultly"),
       h("button", { class: "btn", textContent: "+ Add", onclick: () => editView(null, url) }),
-      h("button", { class: "btn", textContent: "Settings", onclick: settingsView }),
+      h("button", { class: "btn", textContent: "Settings", onclick: () => settingsView().catch(fail(status)) }),
       h("button", { class: "btn", textContent: "Lock", onclick: () => send({ type: "lock" }).then(unlockView) }),
     ),
     search,
@@ -307,8 +364,8 @@ function editView(entry: Entry | null, url: string | null = null) {
     h("button", {
       class: "btn danger",
       textContent: "Delete",
-      onclick: () => {
-        if (confirm(`Delete ${entry.platform}?`)) send({ type: "remove", id: entry.id }).then(() => listView(), fail(err));
+      onclick: async () => {
+        if ((await ask(`Delete ${entry.platform}?`, { ok: "Delete", danger: true })) !== null) send({ type: "remove", id: entry.id }).then(() => listView(), fail(err));
       },
     });
 
@@ -360,6 +417,13 @@ async function settingsView() {
     file.value = ""; // picking the same file again re-runs the import
   };
 
+  const keep = lockPicker(await currentLock(), (value) =>
+    send({ type: "setLockAfter", lockAfter: value }).catch(fail(status)),
+  );
+
+  const syncBox = h("div", { class: "sub flat" });
+  await renderSync(syncBox);
+
   // Sites set to "Never for this site" on the save bar; removing one turns the offer back on.
   const neverBox = h("div", { class: "list" });
   const renderNever = async () => {
@@ -386,15 +450,22 @@ async function settingsView() {
   const wipePassword = h("input", { type: "password", placeholder: "Master password" });
   const wipeErr = errorLine();
   const wipe = h("button", { class: "btn danger-fill", textContent: "Delete all logins" });
-  wipe.onclick = () => {
+  wipe.onclick = async () => {
     wipeErr.textContent = "";
-    if (!confirm("Delete every login in this browser? This can't be undone.")) return;
+    if ((await ask("Delete every login in this browser? This can't be undone.", { ok: "Delete all", danger: true })) === null) return;
     send({ type: "wipe", password: wipePassword.value }).then(() => listView("All logins deleted."), fail(wipeErr));
     wipePassword.value = "";
   };
 
   show(
     h("div", { class: "top" }, h("h1", {}, "Settings"), h("button", { class: "btn", textContent: "Back", onclick: () => listView() })),
+
+    h("h2", {}, "Locking"),
+    keep.el,
+    h("p", { class: "hint" }, "The Lock button on the main screen locks straight away, whatever you pick."),
+
+    h("h2", {}, "Sync with your phone"),
+    syncBox,
 
     h("h2", {}, "Use Vaultly instead of the browser"),
     option(
@@ -430,13 +501,156 @@ async function settingsView() {
     status,
 
     h("h2", {}, "Delete all logins"),
-    h("p", { class: "hint" }, "Removes every login from this browser. It can't be undone. Your master password stays the same."),
+    h("p", { class: "hint" }, "Removes every login from this browser and unpairs your phone, so they don't sync back. Logins on your phone are not touched. It can't be undone."),
     wipePassword,
     wipeErr,
     wipe,
 
-    h("p", { class: "hint" }, "Vaultly locks after 15 minutes without use and when the browser closes."),
   );
 }
 
+const since = (t: number | null) => {
+  if (!t) return "Not synced yet.";
+  const min = Math.round((Date.now() - t) / 60_000);
+  return min < 1 ? "Synced just now." : min < 60 ? `Synced ${min} min ago.` : `Synced ${new Date(t).toLocaleString()}.`;
+};
+
+/** The "Sync with your phone" part of Settings: pairing, status, sync now, unpair. */
+async function renderSync(box: HTMLElement) {
+  const info = await send<{ paired: boolean; autoSync: boolean; address?: string; lastSync?: number | null; lastError?: string }>({
+    type: "syncInfo",
+  });
+  const err = errorLine();
+  const rerender = () => renderSync(box);
+
+  if (!info.paired) {
+    const pairWith = async (addr: string, button: HTMLButtonElement) => {
+      const label = button.textContent;
+      button.disabled = true;
+      button.textContent = "Connecting…";
+      err.textContent = "";
+      try {
+        const { code } = await send<{ code: string }>({ type: "pairStart", address: addr });
+        showCode(code);
+      } catch (e) {
+        fail(err)(e);
+        button.disabled = false;
+        button.textContent = label;
+      }
+    };
+
+    // Find the phone on the network, then pick it.
+    const results = h("div", { class: "list" });
+    const scanBtn = h("button", { class: "btn primary", textContent: "Scan for my phone" });
+    scanBtn.onclick = async () => {
+      scanBtn.disabled = true;
+      scanBtn.textContent = "Searching your network…";
+      err.textContent = "";
+      results.replaceChildren(h("p", { class: "hint" }, "This takes up to about 15 seconds."));
+      const r = await send<{ phones: { address: string; name: string }[] }>({ type: "scanPhones" }).catch((e) => {
+        fail(err)(e);
+        return { phones: [] };
+      });
+      scanBtn.disabled = false;
+      scanBtn.textContent = "Scan again";
+      results.replaceChildren(
+        ...r.phones.map((p) => {
+          const pick = h("button", { class: "mini", textContent: "Pair" });
+          pick.onclick = () => pairWith(p.address, pick);
+          return h("div", { class: "entry" }, h("span", { class: "site" }, `${p.name} · ${p.address.split(":")[0]}`), pick);
+        }),
+        r.phones.length
+          ? ""
+          : h(
+              "p",
+              { class: "hint" },
+              "No phone found. Check Vaultly is open and unlocked on your phone, Browser sync is on, and both are on the same Wi-Fi. Or type the address below.",
+            ),
+      );
+    };
+
+    const address = h("input", { placeholder: "Or type the address, e.g. 192.168.1.5:47321" });
+    const pair = h("button", { class: "btn", textContent: "Pair" });
+    pair.onclick = () => pairWith(address.value, pair);
+    const showCode = (code: string) => {
+      const yes = h("button", { class: "btn primary", textContent: "Codes match" });
+      yes.onclick = async () => {
+        yes.disabled = true;
+        const r = await send<{ synced: boolean; problem?: string }>({ type: "pairConfirm" }).catch((e) => ({
+          synced: false,
+          problem: String(e),
+        }));
+        await rerender();
+        if (!r.synced && r.problem) box.append(h("p", { class: "error" }, r.problem));
+      };
+      box.replaceChildren(
+        h("p", { class: "hint" }, "Your phone should show the same code:"),
+        h("p", { class: "code" }, `${code.slice(0, 3)} ${code.slice(3)}`),
+        h("p", { class: "hint" }, "If it matches, press Codes match here and on your phone. If not, cancel: someone may be on your network."),
+        h(
+          "div",
+          { class: "actions" },
+          yes,
+          h("button", { class: "btn", textContent: "Cancel", onclick: () => send({ type: "pairCancel" }).then(rerender) }),
+        ),
+      );
+    };
+    box.replaceChildren(
+      h("p", { class: "hint" }, "On your phone: Settings → Browser sync, turn it on and tap Pair a browser. Then:"),
+      scanBtn,
+      results,
+      h("div", { class: "pw" }, address, pair),
+      err,
+    );
+    return;
+  }
+
+  const now = h("button", { class: "btn primary", textContent: "Sync now" });
+  now.onclick = async () => {
+    now.disabled = true;
+    now.textContent = "Syncing…";
+    const r = await send<{ changed: number }>({ type: "syncNow" }).catch(() => null);
+    await rerender();
+    if (r) box.prepend(h("p", { class: "hint ok" }, r.changed ? `${r.changed} logins updated.` : "Everything was already in sync."));
+  };
+  const change = h("button", {
+    class: "btn",
+    textContent: "Change address",
+    onclick: async () => {
+      const a = await ask("Your phone's address (shown in Vaultly → Settings → Browser sync):", { ok: "Save", value: info.address });
+      if (a) send({ type: "setSyncAddress", address: a }).then(rerender, fail(err));
+    },
+  });
+  const unpairBtn = h("button", {
+    class: "btn danger",
+    textContent: "Unpair",
+    onclick: async () => {
+      if ((await ask("Stop syncing with your phone? Logins stay in this browser.", { ok: "Unpair", danger: true })) !== null) send({ type: "unpair" }).then(rerender);
+    },
+  });
+  const auto = checkbox(info.autoSync);
+  auto.onchange = () => send({ type: "setAutoSync", on: auto.checked }).then(rerender, fail(err));
+  box.replaceChildren(
+    h(
+      "p",
+      { class: "hint" },
+      `Paired with your phone at ${info.address}. ${since(info.lastSync ?? null)}`,
+    ),
+    option(
+      auto,
+      "Sync automatically",
+      info.autoSync
+        ? "Every minute and right after changes, while Vaultly is open on your phone."
+        : "Off: only when you press Sync now. If your phone is also set to manual, tap Sync now there first.",
+    ),
+    info.lastError ? h("p", { class: "error" }, info.lastError) : "",
+    err,
+    h("div", { class: "actions" }, now, change, unpairBtn),
+  );
+}
+
+// Lets the background notice the popup closing ("As soon as I close this popup").
+// Reconnects if the background restarts, so it still sees the close.
+const holdPort = (): void => chrome.runtime.connect({ name: "popup" }).onDisconnect.addListener(holdPort);
+holdPort();
 start().catch((e) => show(h("p", { class: "error" }, String(e))));

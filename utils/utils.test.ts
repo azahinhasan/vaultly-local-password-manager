@@ -10,7 +10,6 @@ import {
 import {
   filterEntries,
   groupByCategory,
-  recentPlatforms,
   usedCategories,
 } from "./vault-filter.ts";
 
@@ -52,13 +51,6 @@ test("usedCategories", () => {
     "Entertainment",
     "Other",
   ]);
-});
-
-test("recentPlatforms", () => {
-  const p = DEFAULT_PLATFORMS.map((x, i) => ({ ...x, lastUsedAt: i < 7 ? i + 1 : undefined }));
-  const r = recentPlatforms(p);
-  assert.equal(r.length, 5);
-  assert.equal(r[0].name, p[6].name); // newest first
 });
 
 test("groupByCategory", () => {
@@ -237,4 +229,72 @@ test("import skips logins already saved", () => {
   assert.equal(sameLogin({ platform: "X", phone: "+880 17-11", password: "a" }, { platform: "x", phone: "8801711", password: "b" }), true);
   assert.equal(importSummary(2, 3, 1), "Imported 2 · Already saved 3 · Not imported 1 (unreadable)");
   assert.equal(importSummary(0, 0, 0), "Imported 0");
+});
+
+import { mergeVaults, syncable, type SyncEntry } from "./sync-merge.ts";
+
+test("sync merge: newest wins, deletions travel, noSync stays put, twins become one", () => {
+  const T = 1_000;
+  const phone: SyncEntry[] = [
+    { id: "a", platform: "GitHub", username: "me", password: "old", updatedAt: T },
+    { id: "b", platform: "Bank", username: "me", password: "p", noSync: true },
+    { id: "c", platform: "Mail", username: "me", password: "m", updatedAt: T },
+    { id: "f1", platform: "Facebook", username: "zahin", password: "fb", requirePin: true, deleteAfterWrong: 5 },
+  ];
+  const browser: SyncEntry[] = [
+    { id: "a", platform: "GitHub", username: "me", password: "new", updatedAt: T + 5 }, // edited later
+    { id: "b", platform: "Bank", username: "me", password: "hacked", updatedAt: T + 9 }, // must not replace noSync
+    { id: "f2", platform: "facebook", username: "Zahin", password: "fb2", updatedAt: T + 1 }, // same account, other id
+    { id: "n", platform: "New", username: "x", password: "y", updatedAt: T + 2 },
+  ];
+  const { entries, tombstones } = mergeVaults(phone, [], browser, [{ id: "c", deletedAt: T + 3 }], T + 100);
+  const by = Object.fromEntries(entries.map((e) => [e.id, e]));
+
+  assert.equal(by.a.password, "new");
+  assert.equal(by.b.password, "p");
+  assert.equal(by.c, undefined); // deleted on the browser after its last change
+  assert.equal(by.n.password, "y");
+  // twins: the newer (browser) copy wins, keeps the phone copy's protection, and is re-dated
+  assert.equal(by.f1, undefined);
+  assert.equal(by.f2.password, "fb2");
+  assert.equal(by.f2.requirePin, true);
+  assert.equal(by.f2.deleteAfterWrong, 5);
+  assert.equal(by.f2.updatedAt, T + 100);
+  assert.ok(tombstones.some((t) => t.id === "f1"));
+
+  // the browser merging the phone's answer ends with the same logins
+  const back = mergeVaults(browser, [], syncable(entries), tombstones, T + 200).entries;
+  assert.deepEqual(
+    back.filter((e) => e.id !== "b").map((e) => e.id).sort(),
+    syncable(entries).map((e) => e.id).sort(),
+  );
+  assert.ok(!syncable(entries).some((e) => e.id === "b")); // noSync never leaves the phone
+
+  // an edit after a deletion survives it
+  const edited = mergeVaults([{ id: "z", platform: "Z", password: "1", updatedAt: T + 10 }], [], [], [{ id: "z", deletedAt: T }]);
+  assert.equal(edited.entries.length, 1);
+});
+
+import { commitTo, derivePairing, newKeyPair, open, seal } from "./sync-protocol.ts";
+import { randomBytes } from "node:crypto";
+
+test("sync pairing: both sides get the same key and code; tampering fails", () => {
+  const rnd = (n: number) => new Uint8Array(randomBytes(n));
+  const browser = newKeyPair(rnd);
+  const phone = newKeyPair(rnd);
+  const b = derivePairing(browser.secretKey, phone.publicKey, browser.publicKey, phone.publicKey);
+  const p = derivePairing(phone.secretKey, browser.publicKey, browser.publicKey, phone.publicKey);
+  assert.deepEqual(b, p);
+  assert.match(b.code, /^\d{6}$/);
+  assert.equal(commitTo(browser.publicKey), commitTo(browser.publicKey));
+
+  // someone in the middle with their own key gets a different code
+  const mitm = newKeyPair(rnd);
+  const fake = derivePairing(browser.secretKey, mitm.publicKey, browser.publicKey, mitm.publicKey);
+  assert.notEqual(fake.code, p.code);
+
+  const msg = seal(b.key, { counter: 1, hi: "there" }, rnd);
+  assert.deepEqual(open(p.key, msg), { counter: 1, hi: "there" });
+  assert.throws(() => open(fake.key, msg));
+  assert.throws(() => open(p.key, { ...msg, data: (msg.data[0] === "a" ? "b" : "a") + msg.data.slice(1) }));
 });

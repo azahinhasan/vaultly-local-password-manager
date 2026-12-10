@@ -8,8 +8,25 @@ import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
 
 class VaultlyAutofillModule : Module() {
+  private val syncServer = SyncServer { id, path, body ->
+    sendEvent("onSyncRequest", mapOf("id" to id, "path" to path, "body" to body))
+  }
+
   override fun definition() = ModuleDefinition {
     Name("VaultlyAutofill")
+
+    // ---- browser sync: a local server, answered from JS ----
+    Events("onSyncRequest")
+
+    Function("startSyncServer") { port: Int -> syncServer.start(port) }
+
+    Function("stopSyncServer") { syncServer.stop() }
+
+    Function("respondSync") { id: String, status: Int, body: String -> syncServer.respond(id, status, body) }
+
+    Function("localAddress") { SyncServer.localAddress() }
+
+    OnDestroy { syncServer.stop() }
 
     // True when Vaultly is the phone's selected autofill service.
     Function("isEnabled") {

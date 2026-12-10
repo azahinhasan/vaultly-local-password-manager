@@ -12,7 +12,7 @@ interface EncryptedVaultFile {
   salt: string;
 }
 
-function isValidEntryShape(value: unknown): value is VaultEntry {
+export function isValidEntryShape(value: unknown): value is VaultEntry {
   if (!value || typeof value !== "object") {
     return false;
   }
@@ -24,6 +24,8 @@ function isValidEntryShape(value: unknown): value is VaultEntry {
     (entry.email === undefined || typeof entry.email === "string") &&
     (entry.phone === undefined || typeof entry.phone === "string") &&
     (entry.requirePin === undefined || typeof entry.requirePin === "boolean") &&
+    (entry.noSync === undefined || typeof entry.noSync === "boolean") &&
+    (entry.updatedAt === undefined || (typeof entry.updatedAt === "number" && Number.isFinite(entry.updatedAt))) &&
     (entry.deleteAfterWrong === undefined ||
       (typeof entry.deleteAfterWrong === "number" && isValidLimit(entry.deleteAfterWrong))) &&
     (entry.customPin === undefined ||

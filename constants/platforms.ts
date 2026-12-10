@@ -4,8 +4,6 @@ export interface PlatformEntry {
    * monogram color is derived from the name. */
   color?: string;
   category: string;
-  /** Epoch ms of the last entry saved with this platform. */
-  lastUsedAt?: number;
 }
 
 export const OTHER_CATEGORY = "Other";

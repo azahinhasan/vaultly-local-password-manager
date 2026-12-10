@@ -3,6 +3,7 @@ import { PlatformsProvider } from "@/context/PlatformsContext";
 import { SecurityProvider } from "@/context/SecurityContext";
 import { ThemeProvider, useTheme } from "@/context/ThemeContext";
 import { useThemeColors } from "@/hooks/use-theme-colors";
+import { useBrowserSyncServer } from "@/utils/browser-sync";
 import { Stack, useRouter } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { useEffect, useRef } from "react";
@@ -29,6 +30,8 @@ function LockRedirect() {
 function RootStack() {
   const colors = useThemeColors();
   const { isDark } = useTheme();
+  const { vaultKey } = useAuth();
+  useBrowserSyncServer(vaultKey); // only while unlocked and sync is on
 
   return (
     <>

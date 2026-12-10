@@ -35,8 +35,6 @@ interface PlatformsContextType {
     color?: string,
   ) => Promise<MutationResult>;
   removePlatform: (name: string) => Promise<void>;
-  /** Stamps lastUsedAt, which drives the "Recently used" row. */
-  markPlatformUsed: (name: string) => Promise<void>;
 }
 
 const PlatformsContext = createContext<PlatformsContextType | undefined>(
@@ -136,15 +134,6 @@ export function PlatformsProvider({ children }: { children: ReactNode }) {
     await persist(platforms.filter((p) => p.name !== name));
   };
 
-  const markPlatformUsed = async (name: string): Promise<void> => {
-    if (!platforms.some((p) => p.name === name)) {
-      return;
-    }
-    await persist(
-      platforms.map((p) => (p.name === name ? { ...p, lastUsedAt: Date.now() } : p)),
-    );
-  };
-
   return (
     <PlatformsContext.Provider
       value={{
@@ -153,7 +142,6 @@ export function PlatformsProvider({ children }: { children: ReactNode }) {
         addPlatform,
         updatePlatform,
         removePlatform,
-        markPlatformUsed,
       }}
     >
       {children}

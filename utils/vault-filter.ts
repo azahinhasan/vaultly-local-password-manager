@@ -51,17 +51,6 @@ export function usedCategories<T extends Searchable>(
   return [...used].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
 }
 
-/** Most recently used platforms, newest first. */
-export function recentPlatforms(
-  platforms: PlatformEntry[],
-  limit = 5,
-): PlatformEntry[] {
-  return platforms
-    .filter((p) => p.lastUsedAt)
-    .sort((a, b) => b.lastUsedAt! - a.lastUsedAt!)
-    .slice(0, limit);
-}
-
 /** Platforms grouped by category, in display order, each group sorted by name. */
 export function groupByCategory(platforms: PlatformEntry[]) {
   const groups = new Map<string, PlatformEntry[]>();

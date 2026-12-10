@@ -80,7 +80,8 @@ async function deriveKey(password: string, salt: Uint8Array<ArrayBuffer>): Promi
   );
 }
 
-export async function sealVault(entries: Entry[], key: CryptoKey, salt: string): Promise<StoredVault> {
+/** Encrypts the logins (or any JSON, e.g. the sync settings) with the vault key. */
+export async function sealVault(entries: unknown, key: CryptoKey, salt: string): Promise<StoredVault> {
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const data = await crypto.subtle.encrypt(
     { name: "AES-GCM", iv },
@@ -91,7 +92,7 @@ export async function sealVault(entries: Entry[], key: CryptoKey, salt: string):
 }
 
 /** Throws when the key is wrong (AES-GCM authentication fails). */
-export async function openVault(stored: StoredVault, key: CryptoKey): Promise<Entry[]> {
+export async function openVault<T = Entry[]>(stored: StoredVault, key: CryptoKey): Promise<T> {
   const plain = await crypto.subtle.decrypt(
     { name: "AES-GCM", iv: fromB64(stored.iv) },
     key,

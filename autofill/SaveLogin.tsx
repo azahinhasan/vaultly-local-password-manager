@@ -12,7 +12,6 @@ import { usePlatforms } from "@/context/PlatformsContext";
 import { useThemeColors } from "@/hooks/use-theme-colors";
 import { cancelAutofill } from "@/modules/vaultly-autofill";
 import { getReviewBeforeSaving } from "@/utils/autofill-settings";
-import { wasDeleted } from "@/utils/self-destruct";
 import {
   FillTarget,
   classifyIdentifier,
@@ -55,7 +54,7 @@ export function SaveLogin({
 }) {
   const { vaultKey, verifyCurrentPin } = useAuth();
   const [pinDialog, askPin] = usePinGate();
-  const { platforms, addPlatform, markPlatformUsed } = usePlatforms();
+  const { platforms, addPlatform } = usePlatforms();
   const colors = useThemeColors();
   const [snackbar, showSnackbar] = useSnackbar();
 
@@ -115,13 +114,13 @@ export function SaveLogin({
 
     setSaving(true);
     setError("");
-    // A wrong main PIN in the prompt above can self-destruct entries; don't save them back.
-    const current = entries.filter((e) => !wasDeleted(e.id));
     try {
+      // Fresh copy: a wrong PIN above may have self-destructed logins, or a sync changed some.
+      const current = await loadEncryptedVault(vaultKey);
       let updated: VaultEntry[];
       if (existing) {
         updated = current.map((e) =>
-          e === existing
+          e.id === existing.id
             ? {
                 ...e,
                 password,
@@ -161,7 +160,6 @@ export function SaveLogin({
             ...(site ? { website: site } : {}),
           },
         ];
-        await markPlatformUsed(name);
       }
       await saveEncryptedVault(updated, vaultKey);
       showSnackbar(existing ? "Changes saved" : "Saved to your vault");

@@ -1,0 +1,91 @@
+// Merging logins between the phone and the browser. Shared by the app and the
+// extension (no React Native imports).
+import { sameLogin } from "./import-merge.ts";
+
+export interface SyncEntry {
+  id: string;
+  platform: string;
+  username?: string;
+  email?: string;
+  phone?: string;
+  password: string;
+  /** Last change (ms). Logins from before sync existed count as 0 (oldest). */
+  updatedAt?: number;
+  /** Stays on this device only: never sent, never replaced. */
+  noSync?: boolean;
+  requirePin?: boolean;
+  customPin?: { salt: string; hash: string };
+  deleteAfterWrong?: number;
+}
+
+/** A deleted login, remembered so the deletion reaches the other device. */
+export interface Tombstone {
+  id: string;
+  deletedAt: number;
+}
+
+const PROTECTION = ["requirePin", "customPin", "deleteAfterWrong"] as const;
+const time = (e: SyncEntry) => e.updatedAt ?? 0;
+
+/** What may leave this device. */
+export const syncable = <T extends SyncEntry>(entries: T[]): T[] => entries.filter((e) => !e.noSync);
+
+export function mergeTombstones(a: Tombstone[], b: Tombstone[]): Tombstone[] {
+  const byId = new Map<string, number>();
+  for (const t of [...a, ...b]) byId.set(t.id, Math.max(byId.get(t.id) ?? 0, t.deletedAt));
+  return [...byId].map(([id, deletedAt]) => ({ id, deletedAt }));
+}
+
+/**
+ * Merges the other device's logins into this device's:
+ * - per login, the newest change wins; a deletion wins over older changes
+ * - the same account saved separately on both devices (different ids) becomes
+ *   one login, the newer one, keeping PIN protection either copy had
+ * - logins marked noSync here are never touched
+ * Running it on both devices with each other's result gives the same logins.
+ */
+export function mergeVaults<T extends SyncEntry>(
+  local: T[],
+  localTombstones: Tombstone[],
+  remote: T[],
+  remoteTombstones: Tombstone[],
+  now: number = Date.now(),
+): { entries: T[]; tombstones: Tombstone[] } {
+  const tombs = new Map(mergeTombstones(localTombstones, remoteTombstones).map((t) => [t.id, t.deletedAt]));
+
+  const byId = new Map<string, T>(local.map((e) => [e.id, e]));
+  for (const r of remote) {
+    if (r.noSync) continue; // shouldn't arrive; never let it in
+    const l = byId.get(r.id);
+    if (l?.noSync) continue;
+    if (!l || time(r) > time(l)) byId.set(r.id, r);
+  }
+
+  const kept: T[] = [];
+  for (const e of byId.values()) {
+    const deletedAt = tombs.get(e.id);
+    if (!e.noSync && deletedAt !== undefined && deletedAt >= time(e)) continue;
+
+    const i = e.noSync ? -1 : kept.findIndex((k) => !k.noSync && sameLogin(k, e));
+    if (i < 0) {
+      kept.push(e);
+      continue;
+    }
+    const twin = kept[i];
+    const [win, lose] = time(e) > time(twin) ? [e, twin] : [twin, e];
+    const merged: T = { ...win };
+    let changed = false;
+    for (const f of PROTECTION) {
+      if (merged[f] === undefined && lose[f] !== undefined) {
+        (merged as SyncEntry)[f] = lose[f] as never;
+        changed = true;
+      }
+    }
+    // A protection copied over is a change: date it so the other device takes it too.
+    if (changed) merged.updatedAt = Math.max(now, time(win));
+    kept[i] = merged;
+    tombs.set(lose.id, Math.max(tombs.get(lose.id) ?? 0, now, time(lose)));
+  }
+
+  return { entries: kept, tombstones: [...tombs].map(([id, deletedAt]) => ({ id, deletedAt })) };
+}

@@ -16,6 +16,7 @@ import { useThemeColors } from "@/hooks/use-theme-colors";
 import { pwnedCount } from "@/utils/breach";
 import { verifyEntryPin } from "@/utils/entry-pin";
 import { subscribeEntriesDeleted } from "@/utils/self-destruct";
+import { onVaultSynced } from "@/utils/browser-sync";
 import { filterEntries, usedCategories } from "@/utils/vault-filter";
 import { loadEncryptedVault, VaultEntry } from "@/utils/vault-storage";
 import { Ionicons } from "@expo/vector-icons";
@@ -78,6 +79,15 @@ export default function VaultScreen() {
         setRevealed({});
       };
     }, [vaultKey]),
+  );
+
+  // A browser sync can add or change logins while this screen is open.
+  useEffect(
+    () =>
+      onVaultSynced(() => {
+        if (vaultKey) loadEncryptedVault(vaultKey).then(setEntries).catch(() => {});
+      }),
+    [vaultKey],
   );
 
   useEffect(

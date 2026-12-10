@@ -18,6 +18,18 @@ interface NativeAutofill {
   getRequest(): AutofillRequest | null;
   finishWithCredentials(username: string, password: string): void;
   cancel(): void;
+  startSyncServer(port: number): void;
+  stopSyncServer(): void;
+  respondSync(id: string, status: number, body: string): void;
+  localAddress(): string | null;
+  addListener(event: "onSyncRequest", fn: (req: SyncRequest) => void): { remove(): void };
+}
+
+/** A request from the browser extension, to be answered with respondSync. */
+export interface SyncRequest {
+  id: string;
+  path: string;
+  body: string;
 }
 
 // Missing on iOS, web and Expo Go: every helper then degrades to a no-op.
@@ -44,3 +56,12 @@ export const finishWithCredentials = (username: string, password: string) =>
   native?.finishWithCredentials(username, password);
 
 export const cancelAutofill = () => native?.cancel();
+
+// ---- browser sync (Android only) ----
+export const syncAvailable = native !== null;
+export const startSyncServer = (port: number) => native?.startSyncServer(port);
+export const stopSyncServer = () => native?.stopSyncServer();
+export const respondSync = (id: string, status: number, body: string) => native?.respondSync(id, status, body);
+export const localAddress = (): string | null => native?.localAddress() ?? null;
+export const onSyncRequest = (fn: (req: SyncRequest) => void) =>
+  native?.addListener("onSyncRequest", fn) ?? { remove() {} };
