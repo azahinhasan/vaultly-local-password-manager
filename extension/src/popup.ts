@@ -2,9 +2,17 @@ import { PLATFORM_TARGETS } from "../../constants/platforms.ts";
 import { rankForTarget } from "../../utils/autofill-match.ts";
 import { importSummary } from "../../utils/import-merge.ts";
 import { generatePassword } from "../../utils/password.ts";
-import { isValidLimit, MAX_WRONG_LIMIT } from "../../utils/self-destruct-policy.ts";
+import {
+  isValidLimit,
+  MAX_WRONG_LIMIT,
+} from "../../utils/self-destruct-policy.ts";
 import { loginOf, targetOf } from "./entries.ts";
-import { DEFAULT_LOCK, KEEP_WARNING, LOCK_OPTIONS, lockOption } from "./lock.ts";
+import {
+  DEFAULT_LOCK,
+  KEEP_WARNING,
+  LOCK_OPTIONS,
+  lockOption,
+} from "./lock.ts";
 import { send } from "./send.ts";
 import { makeEntryPin, type Entry } from "./vault.ts";
 
@@ -32,16 +40,29 @@ const errorLine = () => h("p", { class: "error" });
 const fail = (line: HTMLElement) => (e: unknown) => {
   line.textContent = e instanceof Error ? e.message : String(e);
 };
-const checkbox = (checked: boolean) => h("input", { type: "checkbox", checked });
+const checkbox = (checked: boolean) =>
+  h("input", { type: "checkbox", checked });
 const option = (box: HTMLInputElement, title: string, hint: string) =>
-  h("label", { class: "check" }, box, h("span", {}, title, h("small", {}, hint)));
+  h(
+    "label",
+    { class: "check" },
+    box,
+    h("span", {}, title, h("small", {}, hint)),
+  );
 
 /** "Lock Vaultly" choice; warns when the pick keeps the key on disk. */
 function lockPicker(current: string, onChange?: (value: string) => void) {
-  const select = h("select", {}, ...LOCK_OPTIONS.map((o) => h("option", { value: o.value, textContent: o.label })));
+  const select = h(
+    "select",
+    {},
+    ...LOCK_OPTIONS.map((o) =>
+      h("option", { value: o.value, textContent: o.label }),
+    ),
+  );
   select.value = current;
   const warn = h("p", { class: "hint" });
-  const update = () => (warn.textContent = lockOption(select.value).keepMs ? KEEP_WARNING : "");
+  const update = () =>
+    (warn.textContent = lockOption(select.value).keepMs ? KEEP_WARNING : "");
   select.onchange = () => {
     update();
     onChange?.(select.value);
@@ -51,15 +72,22 @@ function lockPicker(current: string, onChange?: (value: string) => void) {
 }
 
 const currentLock = () =>
-  send<{ lockAfter: string }>({ type: "getLockAfter" }).then((r) => r.lockAfter, () => DEFAULT_LOCK);
+  send<{ lockAfter: string }>({ type: "getLockAfter" }).then(
+    (r) => r.lockAfter,
+    () => DEFAULT_LOCK,
+  );
 
 /**
  * Themed stand-in for confirm()/prompt(). With `value` it shows a text field and
  * resolves to what was typed; otherwise to "" on OK. null means cancelled.
  */
-function ask(message: string, opts: { ok: string; danger?: boolean; value?: string }): Promise<string | null> {
+function ask(
+  message: string,
+  opts: { ok: string; danger?: boolean; value?: string },
+): Promise<string | null> {
   return new Promise((resolve) => {
-    const field = opts.value === undefined ? null : h("input", { value: opts.value });
+    const field =
+      opts.value === undefined ? null : h("input", { value: opts.value });
     const dialog = h("dialog", { class: "ask" });
     const done = (v: string | null) => {
       dialog.close();
@@ -71,9 +99,10 @@ function ask(message: string, opts: { ok: string; danger?: boolean; value?: stri
       textContent: opts.ok,
       onclick: () => done(field ? field.value.trim() : ""),
     });
-    if (field) field.onkeydown = (e) => {
-      if (e.key === "Enter") ok.click();
-    };
+    if (field)
+      field.onkeydown = (e) => {
+        if (e.key === "Enter") ok.click();
+      };
     dialog.oncancel = (e) => {
       e.preventDefault(); // Esc: close through done() so the promise settles
       done(null);
@@ -81,7 +110,16 @@ function ask(message: string, opts: { ok: string; danger?: boolean; value?: stri
     dialog.append(
       h("p", {}, message),
       field ?? "",
-      h("div", { class: "row" }, h("button", { class: "btn", textContent: "Cancel", onclick: () => done(null) }), ok),
+      h(
+        "div",
+        { class: "row" },
+        h("button", {
+          class: "btn",
+          textContent: "Cancel",
+          onclick: () => done(null),
+        }),
+        ok,
+      ),
     );
     document.body.append(dialog);
     dialog.showModal();
@@ -113,7 +151,11 @@ function svgIcon(d: string) {
 
 /** Square icon button; the label is its tooltip and what screen readers say. */
 const iconButton = (d: string, label: string, onclick: () => void) => {
-  const b = h("button", { class: "btn icon", title: label, onclick }, svgIcon(d));
+  const b = h(
+    "button",
+    { class: "btn icon", title: label, onclick },
+    svgIcon(d),
+  );
   b.setAttribute("aria-label", label);
   return b;
 };
@@ -124,19 +166,35 @@ async function activeTab() {
 }
 
 async function start() {
-  const { hasVault, unlocked } = await send<{ hasVault: boolean; unlocked: boolean }>({ type: "status" });
+  const { hasVault, unlocked } = await send<{
+    hasVault: boolean;
+    unlocked: boolean;
+  }>({ type: "status" });
   if (!hasVault) return setupView();
   if (!unlocked) return unlockView();
 
   // A protected login was clicked on the page: its PIN is asked here, not on the page.
   const tab = await activeTab();
-  const pf = await send<{ has: boolean; platform?: string; hasCustomPin?: boolean }>({
+  const pf = await send<{
+    has: boolean;
+    platform?: string;
+    hasCustomPin?: boolean;
+  }>({
     type: "getProtectedFill",
     tabId: tab?.id,
   });
   if (pf.has) {
-    const filled = await askSecret(`Fill ${pf.platform}`, !!pf.hasCustomPin, async (secret) =>
-      (await send<{ ok: boolean }>({ type: "fillProtected", tabId: tab?.id, secret })).ok,
+    const filled = await askSecret(
+      `Fill ${pf.platform}`,
+      !!pf.hasCustomPin,
+      async (secret) =>
+        (
+          await send<{ ok: boolean }>({
+            type: "fillProtected",
+            tabId: tab?.id,
+            secret,
+          })
+        ).ok,
     );
     if (filled) return window.close();
   }
@@ -145,17 +203,32 @@ async function start() {
 
 async function setupView() {
   const keep = lockPicker(await currentLock());
-  const pw = h("input", { type: "password", placeholder: "Master password (8+ characters)" });
+  const pw = h("input", {
+    type: "password",
+    placeholder: "Master password (8+ characters)",
+  });
   const again = h("input", { type: "password", placeholder: "Type it again" });
   const err = errorLine();
-  const create = h("button", { class: "btn primary", textContent: "Create vault" });
+  const create = h("button", {
+    class: "btn primary",
+    textContent: "Create vault",
+  });
   create.onclick = () => {
-    if (pw.value !== again.value) return void (err.textContent = "The passwords don't match.");
-    send({ type: "setup", password: pw.value, lockAfter: keep.select.value }).then(() => listView(), fail(err));
+    if (pw.value !== again.value)
+      return void (err.textContent = "The passwords don't match.");
+    send({
+      type: "setup",
+      password: pw.value,
+      lockAfter: keep.select.value,
+    }).then(() => listView(), fail(err));
   };
   show(
     h("h1", {}, "Set up Vaultly"),
-    h("p", { class: "hint" }, "Your master password encrypts every login in this browser. There is no way to recover it, so pick one you will remember."),
+    h(
+      "p",
+      { class: "hint" },
+      "Your master password encrypts every login in this browser. There is no way to recover it, so pick one you will remember.",
+    ),
     pw,
     again,
     keep.el,
@@ -189,11 +262,17 @@ async function unlockView() {
  * `verify` accepts it, false on Cancel. Wrong entries are counted by the
  * background (wait between tries, self-destruct) and never say how many are left.
  */
-function askSecret(title: string, hasCustomPin: boolean, verify: (secret: string) => Promise<boolean>): Promise<boolean> {
+function askSecret(
+  title: string,
+  hasCustomPin: boolean,
+  verify: (secret: string) => Promise<boolean>,
+): Promise<boolean> {
   return new Promise((resolve) => {
     const input = h("input", {
       type: "password",
-      placeholder: hasCustomPin ? "6-digit PIN for this login" : "Master password",
+      placeholder: hasCustomPin
+        ? "6-digit PIN for this login"
+        : "Master password",
       ...(hasCustomPin ? { inputMode: "numeric", maxLength: 6 } : {}),
     });
     const err = errorLine();
@@ -203,7 +282,9 @@ function askSecret(title: string, hasCustomPin: boolean, verify: (secret: string
       err.textContent = "";
       try {
         if (await verify(input.value)) return resolve(true);
-        err.textContent = hasCustomPin ? "Incorrect PIN." : "Wrong master password.";
+        err.textContent = hasCustomPin
+          ? "Incorrect PIN."
+          : "Wrong master password.";
       } catch (e) {
         fail(err)(e);
       } finally {
@@ -217,10 +298,25 @@ function askSecret(title: string, hasCustomPin: boolean, verify: (secret: string
     };
     show(
       h("h1", {}, title),
-      h("p", { class: "hint" }, hasCustomPin ? "This login has its own PIN." : "Enter your master password to continue."),
+      h(
+        "p",
+        { class: "hint" },
+        hasCustomPin
+          ? "This login has its own PIN."
+          : "Enter your master password to continue.",
+      ),
       input,
       err,
-      h("div", { class: "actions" }, ok, h("button", { class: "btn", textContent: "Cancel", onclick: () => resolve(false) })),
+      h(
+        "div",
+        { class: "actions" },
+        ok,
+        h("button", {
+          class: "btn",
+          textContent: "Cancel",
+          onclick: () => resolve(false),
+        }),
+      ),
     );
   });
 }
@@ -228,8 +324,17 @@ function askSecret(title: string, hasCustomPin: boolean, verify: (secret: string
 const unlockEntry = (e: Entry) =>
   !e.requirePin
     ? Promise.resolve(true)
-    : askSecret(`${e.platform}: PIN required`, !!e.customPin, async (secret) =>
-        (await send<{ ok: boolean }>({ type: "checkEntry", id: e.id, secret })).ok,
+    : askSecret(
+        `${e.platform}: PIN required`,
+        !!e.customPin,
+        async (secret) =>
+          (
+            await send<{ ok: boolean }>({
+              type: "checkEntry",
+              id: e.id,
+              secret,
+            })
+          ).ok,
       );
 
 async function listView(message = "") {
@@ -240,13 +345,20 @@ async function listView(message = "") {
   const { matches, others } = url
     ? rankForTarget(entries, targetOf(url), PLATFORM_TARGETS)
     : { matches: [] as Entry[], others: entries };
-  const sorted = [...matches, ...others.sort((a, b) => a.platform.localeCompare(b.platform))];
+  const sorted = [
+    ...matches,
+    ...others.sort((a, b) => a.platform.localeCompare(b.platform)),
+  ];
 
-  const search = h("input", { type: "search", placeholder: `Search ${entries.length} logins` });
+  const search = h("input", {
+    type: "search",
+    placeholder: `Search ${entries.length} logins`,
+  });
   const list = h("div", { class: "list" });
 
   // Site names and usernames are blurred until hovered, unless the user turned that off (on by default).
-  let showDetails = !!(await chrome.storage.local.get("showDetails")).showDetails;
+  let showDetails = !!(await chrome.storage.local.get("showDetails"))
+    .showDetails;
   const eye = iconButton("", "", () => {
     showDetails = !showDetails;
     void chrome.storage.local.set({ showDetails });
@@ -254,7 +366,9 @@ async function listView(message = "") {
   });
   const applyDetails = () => {
     list.classList.toggle("blur", !showDetails);
-    const label = showDetails ? "Blur sites and usernames until I hover" : "Always show sites and usernames";
+    const label = showDetails
+      ? "Blur sites and usernames until I hover"
+      : "Always show sites and usernames";
     eye.title = label;
     eye.setAttribute("aria-label", label);
     eye.setAttribute("aria-pressed", String(!showDetails));
@@ -270,34 +384,67 @@ async function listView(message = "") {
     if (e.requirePin) listView(`${label} copied`);
     else status.textContent = `${label} copied`;
   };
-  const open = async (e: Entry) => ((await unlockEntry(e)) ? editView(e) : listView());
+  const open = async (e: Entry) =>
+    (await unlockEntry(e)) ? editView(e) : listView();
 
   const render = () => {
     const q = search.value.trim().toLowerCase();
     // Protected logins match by name only, so searching can't reveal their details (as in the app).
     const shown = sorted.filter((e) =>
-      (e.requirePin ? [e.platform] : [e.platform, e.username, e.email, e.phone, e.website]).some((v) =>
-        v?.toLowerCase().includes(q),
-      ),
+      (e.requirePin
+        ? [e.platform]
+        : [e.platform, e.username, e.email, e.phone, e.website]
+      ).some((v) => v?.toLowerCase().includes(q)),
     );
     list.replaceChildren(
       ...shown.map((e) => {
         const login = loginOf(e);
-        const sub = e.requirePin ? "🔒 Protected · PIN required" : login || "No username";
+        const sub = e.requirePin
+          ? "🔒 Protected · PIN required"
+          : login || "No username";
         return h(
           "div",
           { class: "entry" },
           h(
             "button",
             { class: "entry-main", onclick: () => open(e) },
-            h("b", {}, h("span", { class: "secret" }, e.platform), matches.includes(e) ? " · this site" : ""),
-            h("span", { class: e.requirePin ? "" : "secret" }, sub, e.noSync ? " · not synced" : ""),
+            h(
+              "b",
+              {},
+              h("span", { class: "secret" }, e.platform),
+              matches.includes(e) ? " · this site" : "",
+            ),
+            h(
+              "span",
+              { class: e.requirePin ? "" : "secret" },
+              sub,
+              e.noSync ? " · not synced" : "",
+            ),
           ),
-          !!login && h("button", { class: "mini", textContent: "User", title: "Copy username", onclick: () => copy(e, "Username", login) }),
-          h("button", { class: "mini", textContent: "Pass", title: "Copy password", onclick: () => copy(e, "Password", e.password) }),
+          !!login &&
+            h("button", {
+              class: "mini",
+              textContent: "User",
+              title: "Copy username",
+              onclick: () => copy(e, "Username", login),
+            }),
+          h("button", {
+            class: "mini",
+            textContent: "Pass",
+            title: "Copy password",
+            onclick: () => copy(e, "Password", e.password),
+          }),
         );
       }),
-      shown.length ? "" : h("p", { class: "hint" }, entries.length ? "No matches." : "No logins yet. Add one, or import from your browser in Settings."),
+      shown.length
+        ? ""
+        : h(
+            "p",
+            { class: "hint" },
+            entries.length
+              ? "No matches."
+              : "No logins yet. Add one, or import from your browser in Settings.",
+          ),
     );
   };
   search.oninput = render;
@@ -310,8 +457,16 @@ async function listView(message = "") {
       h("h1", {}, "Vaultly"),
       iconButton(ICONS.add, "Add a login", () => editView(null, url)),
       eye,
-      iconButton(ICONS.settings, "Settings", () => void settingsView().catch(fail(status))),
-      iconButton(ICONS.lock, "Lock", () => void send({ type: "lock" }).then(unlockView)),
+      iconButton(
+        ICONS.settings,
+        "Settings",
+        () => void settingsView().catch(fail(status)),
+      ),
+      iconButton(
+        ICONS.lock,
+        "Lock",
+        () => void send({ type: "lock" }).then(unlockView),
+      ),
     ),
     search,
     status,
@@ -320,35 +475,66 @@ async function listView(message = "") {
 }
 
 function editView(entry: Entry | null, url: string | null = null) {
-  const field = (label: string, input: HTMLInputElement | HTMLTextAreaElement) =>
-    h("label", {}, h("span", {}, label), input);
+  const field = (
+    label: string,
+    input: HTMLInputElement | HTMLTextAreaElement,
+  ) => h("label", {}, h("span", {}, label), input);
   const site = url ? new URL(url).hostname.replace(/^www\./, "") : "";
   const platform = h("input", { value: entry?.platform ?? "" });
   const username = h("input", { value: entry?.username ?? "" });
   const email = h("input", { type: "email", value: entry?.email ?? "" });
   const phone = h("input", { type: "tel", value: entry?.phone ?? "" });
-  const password = h("input", { type: "password", value: entry?.password ?? "" });
-  const website = h("input", { value: entry?.website ?? site, placeholder: "example.com" });
+  const password = h("input", {
+    type: "password",
+    value: entry?.password ?? "",
+  });
+  const website = h("input", {
+    value: entry?.website ?? site,
+    placeholder: "example.com",
+  });
   const notes = h("textarea", { value: entry?.notes ?? "" });
   const sync = checkbox(!entry?.noSync);
   const err = errorLine();
 
   const gen = h("button", { class: "mini", textContent: "Generate" });
   gen.onclick = () => {
-    password.value = generatePassword((n) => crypto.getRandomValues(new Uint8Array(n)));
+    password.value = generatePassword((n) =>
+      crypto.getRandomValues(new Uint8Array(n)),
+    );
     password.type = "text";
   };
   const reveal = h("button", { class: "mini", textContent: "Show" });
-  reveal.onclick = () => (password.type = password.type === "password" ? "text" : "password");
+  reveal.onclick = () =>
+    (password.type = password.type === "password" ? "text" : "password");
 
   // ---- protection (same options as the app) ----
   const requirePin = checkbox(!!entry?.requirePin);
   let customPin = entry?.customPin ?? null;
   const pinState = h("small");
-  const newPin = h("input", { type: "password", inputMode: "numeric", maxLength: 6, placeholder: "New 6-digit PIN (optional)" });
-  const newPin2 = h("input", { type: "password", inputMode: "numeric", maxLength: 6, placeholder: "Same PIN again" });
-  const removePin = h("button", { class: "mini", textContent: "Remove its PIN" });
-  const pinBox = h("div", { class: "sub" }, pinState, newPin, newPin2, removePin);
+  const newPin = h("input", {
+    type: "password",
+    inputMode: "numeric",
+    maxLength: 6,
+    placeholder: "New 6-digit PIN (optional)",
+  });
+  const newPin2 = h("input", {
+    type: "password",
+    inputMode: "numeric",
+    maxLength: 6,
+    placeholder: "Same PIN again",
+  });
+  const removePin = h("button", {
+    class: "mini",
+    textContent: "Remove its PIN",
+  });
+  const pinBox = h(
+    "div",
+    { class: "sub" },
+    pinState,
+    newPin,
+    newPin2,
+    removePin,
+  );
   const refreshPin = () => {
     pinBox.hidden = !requirePin.checked;
     removePin.hidden = !customPin;
@@ -364,13 +550,25 @@ function editView(entry: Entry | null, url: string | null = null) {
   refreshPin();
 
   const selfDestruct = checkbox(!!entry?.deleteAfterWrong);
-  const limit = h("input", { type: "number", min: "1", max: String(MAX_WRONG_LIMIT), value: String(entry?.deleteAfterWrong ?? 5) });
+  const limit = h("input", {
+    type: "number",
+    min: "1",
+    max: String(MAX_WRONG_LIMIT),
+    value: String(entry?.deleteAfterWrong ?? 5),
+  });
   const limitWarn = h("small", { class: "error" });
-  const limitBox = h("div", { class: "sub" }, h("small", {}, "Wrong PINs before it is deleted"), limit, limitWarn);
+  const limitBox = h(
+    "div",
+    { class: "sub" },
+    h("small", {}, "Wrong PINs before it is deleted"),
+    limit,
+    limitWarn,
+  );
   const refreshLimit = () => {
     limitBox.hidden = !selfDestruct.checked;
     const n = Number(limit.value);
-    limitWarn.textContent = n > 0 && n <= 2 ? "Careful: a typo could delete this login." : "";
+    limitWarn.textContent =
+      n > 0 && n <= 2 ? "Careful: a typo could delete this login." : "";
   };
   selfDestruct.onchange = limit.oninput = refreshLimit;
   refreshLimit();
@@ -384,8 +582,10 @@ function editView(entry: Entry | null, url: string | null = null) {
       return void (err.textContent = `Enter how many wrong PINs before deleting (1 to ${MAX_WRONG_LIMIT}).`);
     }
     if (requirePin.checked && newPin.value) {
-      if (!/^\d{6}$/.test(newPin.value)) return void (err.textContent = "The login's PIN must be 6 digits.");
-      if (newPin.value !== newPin2.value) return void (err.textContent = "The PINs don't match.");
+      if (!/^\d{6}$/.test(newPin.value))
+        return void (err.textContent = "The login's PIN must be 6 digits.");
+      if (newPin.value !== newPin2.value)
+        return void (err.textContent = "The PINs don't match.");
       customPin = await makeEntryPin(newPin.value);
     }
     const opt = (v: string) => v.trim() || undefined;
@@ -400,7 +600,9 @@ function editView(entry: Entry | null, url: string | null = null) {
       notes: opt(notes.value),
       updatedAt: Date.now(),
       ...(sync.checked ? {} : { noSync: true }),
-      ...(requirePin.checked ? { requirePin: true, ...(customPin ? { customPin } : {}) } : {}),
+      ...(requirePin.checked
+        ? { requirePin: true, ...(customPin ? { customPin } : {}) }
+        : {}),
       ...(selfDestruct.checked ? { deleteAfterWrong: wrongLimit } : {}),
     };
     send({ type: "upsert", entry: updated }).then(() => listView(), fail(err));
@@ -412,7 +614,16 @@ function editView(entry: Entry | null, url: string | null = null) {
       class: "btn danger",
       textContent: "Delete",
       onclick: async () => {
-        if ((await ask(`Delete ${entry.platform}?`, { ok: "Delete", danger: true })) !== null) send({ type: "remove", id: entry.id }).then(() => listView(), fail(err));
+        if (
+          (await ask(`Delete ${entry.platform}?`, {
+            ok: "Delete",
+            danger: true,
+          })) !== null
+        )
+          send({ type: "remove", id: entry.id }).then(
+            () => listView(),
+            fail(err),
+          );
       },
     });
 
@@ -422,11 +633,24 @@ function editView(entry: Entry | null, url: string | null = null) {
     field("Username", username),
     field("Email", email),
     field("Phone", phone),
-    h("label", {}, h("span", {}, "Password"), h("div", { class: "pw" }, password, reveal, gen)),
+    h(
+      "label",
+      {},
+      h("span", {}, "Password"),
+      h("div", { class: "pw" }, password, reveal, gen),
+    ),
     field("Website", website),
     field("Notes", notes),
-    option(sync, "Sync with my phone", "Off: this login stays only in this browser and is never synced."),
-    option(requirePin, "Require PIN to view or use", "Asks before showing, copying, opening or filling this login."),
+    option(
+      sync,
+      "Sync with my phone",
+      "Off: this login stays only in this browser and is never synced.",
+    ),
+    option(
+      requirePin,
+      "Require PIN to view or use",
+      "Asks before showing, copying, opening or filling this login.",
+    ),
     pinBox,
     option(
       selfDestruct,
@@ -435,7 +659,17 @@ function editView(entry: Entry | null, url: string | null = null) {
     ),
     limitBox,
     err,
-    h("div", { class: "actions" }, save, h("button", { class: "btn", textContent: "Cancel", onclick: () => listView() }), del),
+    h(
+      "div",
+      { class: "actions" },
+      save,
+      h("button", {
+        class: "btn",
+        textContent: "Cancel",
+        onclick: () => listView(),
+      }),
+      del,
+    ),
   );
 }
 
@@ -444,7 +678,12 @@ function editView(entry: Entry | null, url: string | null = null) {
  * others (Chrome 120+); older browsers just let several stay open.
  */
 function group(title: string, summary: string, ...body: (Node | string)[]) {
-  const d = h("details", { class: "group" }, h("summary", {}, h("span", {}, title, h("small", {}, summary))), h("div", { class: "body" }, ...body));
+  const d = h(
+    "details",
+    { class: "group" },
+    h("summary", {}, h("span", {}, title, h("small", {}, summary))),
+    h("div", { class: "body" }, ...body),
+  );
   d.setAttribute("name", "settings");
   return d;
 }
@@ -453,20 +692,28 @@ async function settingsView() {
   const status = h("p", { class: "hint" });
 
   // Turning off the browser's own "Save password?" so Vaultly is the one asking.
-  const saving = await send<{ enabled: boolean; canChange: boolean }>({ type: "getBrowserSaving" });
+  const saving = await send<{ enabled: boolean; canChange: boolean }>({
+    type: "getBrowserSaving",
+  });
   const stopBrowser = checkbox(!saving.enabled);
   stopBrowser.disabled = !saving.canChange;
   stopBrowser.onchange = () =>
-    send({ type: "setBrowserSaving", enabled: !stopBrowser.checked }).catch(fail(status));
+    send({ type: "setBrowserSaving", enabled: !stopBrowser.checked }).catch(
+      fail(status),
+    );
   // chrome:// pages open in Brave too (it maps them to brave://).
-  const openPage = (path: string) => () => chrome.tabs.create({ url: `chrome://password-manager/${path}` });
+  const openPage = (path: string) => () =>
+    chrome.tabs.create({ url: `chrome://password-manager/${path}` });
 
   const file = h("input", { type: "file", accept: ".csv,text/csv" });
   file.onchange = async () => {
     const f = file.files?.[0];
     if (!f) return;
     status.textContent = "Importing…";
-    send<{ added: number; duplicates: number; invalid: number }>({ type: "import", csv: await f.text() }).then(
+    send<{ added: number; duplicates: number; invalid: number }>({
+      type: "import",
+      csv: await f.text(),
+    }).then(
       (r) =>
         (status.textContent = `${importSummary(r.added, r.duplicates, r.invalid)}. Now delete the CSV file: it isn't encrypted.`),
       fail(status),
@@ -484,7 +731,9 @@ async function settingsView() {
   // Sites set to "Never for this site" on the save bar; removing one turns the offer back on.
   const neverBox = h("div", { class: "list" });
   const renderNever = async () => {
-    const { sites } = await send<{ sites: string[] }>({ type: "listNeverSave" });
+    const { sites } = await send<{ sites: string[] }>({
+      type: "listNeverSave",
+    });
     neverBox.replaceChildren(
       ...sites.map((site) =>
         h(
@@ -495,47 +744,87 @@ async function settingsView() {
             class: "mini",
             textContent: "Ask again",
             title: `Offer to save logins on ${site} again`,
-            onclick: () => send({ type: "removeNeverSave", site }).then(renderNever),
+            onclick: () =>
+              send({ type: "removeNeverSave", site }).then(renderNever),
           }),
         ),
       ),
-      sites.length ? "" : h("p", { class: "hint" }, "None. Sites you pick \"Never for this site\" on show up here."),
+      sites.length
+        ? ""
+        : h(
+            "p",
+            { class: "hint" },
+            'None. Sites you pick "Never for this site" on show up here.',
+          ),
     );
   };
   await renderNever();
 
-  const curPw = h("input", { type: "password", placeholder: "Current master password" });
-  const newPw = h("input", { type: "password", placeholder: "New master password (8+ characters)" });
-  const newPw2 = h("input", { type: "password", placeholder: "Type the new one again" });
+  const curPw = h("input", {
+    type: "password",
+    placeholder: "Current master password",
+  });
+  const newPw = h("input", {
+    type: "password",
+    placeholder: "New master password (8+ characters)",
+  });
+  const newPw2 = h("input", {
+    type: "password",
+    placeholder: "Type the new one again",
+  });
   const pwMsg = errorLine();
-  const changePw = h("button", { class: "btn primary", textContent: "Change master password" });
+  const changePw = h("button", {
+    class: "btn primary",
+    textContent: "Change master password",
+  });
   changePw.onclick = () => {
     pwMsg.className = "error";
-    if (newPw.value !== newPw2.value) return void (pwMsg.textContent = "The new passwords don't match.");
+    if (newPw.value !== newPw2.value)
+      return void (pwMsg.textContent = "The new passwords don't match.");
     changePw.disabled = true;
     send({ type: "changeMaster", current: curPw.value, next: newPw.value })
       .then(() => {
         for (const i of [curPw, newPw, newPw2]) i.value = "";
         pwMsg.className = "hint ok";
-        pwMsg.textContent = "Master password changed. Use the new one from now on.";
+        pwMsg.textContent =
+          "Master password changed. Use the new one from now on.";
       }, fail(pwMsg))
       .finally(() => (changePw.disabled = false));
   };
 
-  const wipePassword = h("input", { type: "password", placeholder: "Master password" });
+  const wipePassword = h("input", {
+    type: "password",
+    placeholder: "Master password",
+  });
   const wipeErr = errorLine();
-  const wipe = h("button", { class: "btn danger-fill", textContent: "Delete all logins" });
+  const wipe = h("button", {
+    class: "btn danger-fill",
+    textContent: "Delete all logins",
+  });
   wipe.onclick = async () => {
     wipeErr.textContent = "";
-    if ((await ask("Delete every login in this browser? This can't be undone.", { ok: "Delete all", danger: true })) === null) return;
-    send({ type: "wipe", password: wipePassword.value }).then(() => listView("All logins deleted."), fail(wipeErr));
+    if (
+      (await ask("Delete every login in this browser? This can't be undone.", {
+        ok: "Delete all",
+        danger: true,
+      })) === null
+    )
+      return;
+    send({ type: "wipe", password: wipePassword.value }).then(
+      () => listView("All logins deleted."),
+      fail(wipeErr),
+    );
     wipePassword.value = "";
   };
 
   const danger = group(
     "Delete all logins",
     "Removes every login from this browser",
-    h("p", { class: "hint" }, "Removes every login from this browser and unpairs your phone, so they don't sync back. Logins on your phone are not touched. It can't be undone."),
+    h(
+      "p",
+      { class: "hint" },
+      "Removes every login from this browser and unpairs your phone, so they don't sync back. Logins on your phone are not touched. It can't be undone.",
+    ),
     wipePassword,
     wipeErr,
     wipe,
@@ -543,16 +832,32 @@ async function settingsView() {
   danger.classList.add("danger-zone");
 
   show(
-    h("div", { class: "top" }, h("h1", {}, "Settings"), h("button", { class: "btn", textContent: "Back", onclick: () => listView() })),
+    h(
+      "div",
+      { class: "top" },
+      h("h1", {}, "Settings"),
+      h("button", {
+        class: "btn",
+        textContent: "Back",
+        onclick: () => listView(),
+      }),
+    ),
 
     group(
       "Security",
       "When Vaultly locks, master password",
-      h("h3", {}, "Lock Vaultly"),
       keep.el,
-      h("p", { class: "hint" }, "The lock button on the main screen locks straight away, whatever you pick."),
+      h(
+        "p",
+        { class: "hint" },
+        "The lock button on the main screen locks straight away, whatever you pick.",
+      ),
       h("h3", {}, "Change master password"),
-      h("p", { class: "hint" }, "Your logins are re-encrypted with the new password. Your phone's PIN and sync pairing don't change."),
+      h(
+        "p",
+        { class: "hint" },
+        "Your logins are re-encrypted with the new password. Your phone's PIN and sync pairing don't change.",
+      ),
       curPw,
       newPw,
       newPw2,
@@ -560,7 +865,11 @@ async function settingsView() {
       changePw,
     ),
 
-    group("Sync with your phone", "Pair, sync now, automatic or manual", syncBox),
+    group(
+      "Sync with your phone",
+      "Pair, sync now, automatic or manual",
+      syncBox,
+    ),
 
     group(
       "Autofill & saving",
@@ -569,7 +878,7 @@ async function settingsView() {
         stopBrowser,
         "Stop the browser asking to save passwords",
         saving.canChange
-          ? "Also stops its \"suggested strong password\". Vaultly offers to save instead."
+          ? 'Also stops its "suggested strong password". Vaultly offers to save instead.'
           : "Another extension or a policy controls this setting.",
       ),
       h(
@@ -580,9 +889,33 @@ async function settingsView() {
       h(
         "ol",
         { class: "steps" },
-        h("li", {}, "Check that Vaultly fills your logins (import them first)."),
-        h("li", {}, "Delete the passwords saved in the browser.", " ", h("button", { class: "mini", textContent: "Open saved passwords", onclick: openPage("passwords") })),
-        h("li", {}, "Turn off \"Offer to save passwords\" and \"Sign in automatically\".", " ", h("button", { class: "mini", textContent: "Open password settings", onclick: openPage("settings") })),
+        h(
+          "li",
+          {},
+          "Check that Vaultly fills your logins (import them first).",
+        ),
+        h(
+          "li",
+          {},
+          "Delete the passwords saved in the browser.",
+          " ",
+          h("button", {
+            class: "mini",
+            textContent: "Open saved passwords",
+            onclick: openPage("passwords"),
+          }),
+        ),
+        h(
+          "li",
+          {},
+          'Turn off "Offer to save passwords" and "Sign in automatically".',
+          " ",
+          h("button", {
+            class: "mini",
+            textContent: "Open password settings",
+            onclick: openPage("settings"),
+          }),
+        ),
       ),
       h("h3", {}, "Never offer to save on"),
       neverBox,
@@ -607,12 +940,22 @@ async function settingsView() {
 const since = (t: number | null) => {
   if (!t) return "Not synced yet.";
   const min = Math.round((Date.now() - t) / 60_000);
-  return min < 1 ? "Synced just now." : min < 60 ? `Synced ${min} min ago.` : `Synced ${new Date(t).toLocaleString()}.`;
+  return min < 1
+    ? "Synced just now."
+    : min < 60
+      ? `Synced ${min} min ago.`
+      : `Synced ${new Date(t).toLocaleString()}.`;
 };
 
 /** The "Sync with your phone" part of Settings: pairing, status, sync now, unpair. */
 async function renderSync(box: HTMLElement) {
-  const info = await send<{ paired: boolean; autoSync: boolean; address?: string; lastSync?: number | null; lastError?: string }>({
+  const info = await send<{
+    paired: boolean;
+    autoSync: boolean;
+    address?: string;
+    lastSync?: number | null;
+    lastError?: string;
+  }>({
     type: "syncInfo",
   });
   const err = errorLine();
@@ -625,7 +968,10 @@ async function renderSync(box: HTMLElement) {
       button.textContent = "Connecting…";
       err.textContent = "";
       try {
-        const { code } = await send<{ code: string }>({ type: "pairStart", address: addr });
+        const { code } = await send<{ code: string }>({
+          type: "pairStart",
+          address: addr,
+        });
         showCode(code);
       } catch (e) {
         fail(err)(e);
@@ -636,13 +982,20 @@ async function renderSync(box: HTMLElement) {
 
     // Find the phone on the network, then pick it.
     const results = h("div", { class: "list" });
-    const scanBtn = h("button", { class: "btn primary", textContent: "Scan for my phone" });
+    const scanBtn = h("button", {
+      class: "btn primary",
+      textContent: "Scan for my phone",
+    });
     scanBtn.onclick = async () => {
       scanBtn.disabled = true;
       scanBtn.textContent = "Searching your network…";
       err.textContent = "";
-      results.replaceChildren(h("p", { class: "hint" }, "This takes up to about 15 seconds."));
-      const r = await send<{ phones: { address: string; name: string }[] }>({ type: "scanPhones" }).catch((e) => {
+      results.replaceChildren(
+        h("p", { class: "hint" }, "This takes up to about 15 seconds."),
+      );
+      const r = await send<{ phones: { address: string; name: string }[] }>({
+        type: "scanPhones",
+      }).catch((e) => {
         fail(err)(e);
         return { phones: [] };
       });
@@ -652,7 +1005,16 @@ async function renderSync(box: HTMLElement) {
         ...r.phones.map((p) => {
           const pick = h("button", { class: "mini", textContent: "Pair" });
           pick.onclick = () => pairWith(p.address, pick);
-          return h("div", { class: "entry" }, h("span", { class: "site" }, `${p.name} · ${p.address.split(":")[0]}`), pick);
+          return h(
+            "div",
+            { class: "entry" },
+            h(
+              "span",
+              { class: "site" },
+              `${p.name} · ${p.address.split(":")[0]}`,
+            ),
+            pick,
+          );
         }),
         r.phones.length
           ? ""
@@ -664,34 +1026,54 @@ async function renderSync(box: HTMLElement) {
       );
     };
 
-    const address = h("input", { placeholder: "Or type the address, e.g. 192.168.1.5:47321" });
+    const address = h("input", {
+      placeholder: "Or type the address, e.g. 192.168.1.5:47321",
+    });
     const pair = h("button", { class: "btn", textContent: "Pair" });
     pair.onclick = () => pairWith(address.value, pair);
     const showCode = (code: string) => {
-      const yes = h("button", { class: "btn primary", textContent: "Codes match" });
+      const yes = h("button", {
+        class: "btn primary",
+        textContent: "Codes match",
+      });
       yes.onclick = async () => {
         yes.disabled = true;
-        const r = await send<{ synced: boolean; problem?: string }>({ type: "pairConfirm" }).catch((e) => ({
+        const r = await send<{ synced: boolean; problem?: string }>({
+          type: "pairConfirm",
+        }).catch((e) => ({
           synced: false,
           problem: String(e),
         }));
         await rerender();
-        if (!r.synced && r.problem) box.append(h("p", { class: "error" }, r.problem));
+        if (!r.synced && r.problem)
+          box.append(h("p", { class: "error" }, r.problem));
       };
       box.replaceChildren(
         h("p", { class: "hint" }, "Your phone should show the same code:"),
         h("p", { class: "code" }, `${code.slice(0, 3)} ${code.slice(3)}`),
-        h("p", { class: "hint" }, "If it matches, press Codes match here and on your phone. If not, cancel: someone may be on your network."),
+        h(
+          "p",
+          { class: "hint" },
+          "If it matches, press Codes match here and on your phone. If not, cancel: someone may be on your network.",
+        ),
         h(
           "div",
           { class: "actions" },
           yes,
-          h("button", { class: "btn", textContent: "Cancel", onclick: () => send({ type: "pairCancel" }).then(rerender) }),
+          h("button", {
+            class: "btn",
+            textContent: "Cancel",
+            onclick: () => send({ type: "pairCancel" }).then(rerender),
+          }),
         ),
       );
     };
     box.replaceChildren(
-      h("p", { class: "hint" }, "On your phone: Settings → Browser sync, turn it on and tap Pair a browser. Then:"),
+      h(
+        "p",
+        { class: "hint" },
+        "On your phone: Settings → Browser sync, turn it on and tap Pair a browser. Then:",
+      ),
       scanBtn,
       results,
       h("div", { class: "pw" }, address, pair),
@@ -704,27 +1086,49 @@ async function renderSync(box: HTMLElement) {
   now.onclick = async () => {
     now.disabled = true;
     now.textContent = "Syncing…";
-    const r = await send<{ changed: number }>({ type: "syncNow" }).catch(() => null);
+    const r = await send<{ changed: number }>({ type: "syncNow" }).catch(
+      () => null,
+    );
     await rerender();
-    if (r) box.prepend(h("p", { class: "hint ok" }, r.changed ? `${r.changed} logins updated.` : "Everything was already in sync."));
+    if (r)
+      box.prepend(
+        h(
+          "p",
+          { class: "hint ok" },
+          r.changed
+            ? `${r.changed} logins updated.`
+            : "Everything was already in sync.",
+        ),
+      );
   };
   const change = h("button", {
     class: "btn",
     textContent: "Change address",
     onclick: async () => {
-      const a = await ask("Your phone's address (shown in Vaultly → Settings → Browser sync):", { ok: "Save", value: info.address });
-      if (a) send({ type: "setSyncAddress", address: a }).then(rerender, fail(err));
+      const a = await ask(
+        "Your phone's address (shown in Vaultly → Settings → Browser sync):",
+        { ok: "Save", value: info.address },
+      );
+      if (a)
+        send({ type: "setSyncAddress", address: a }).then(rerender, fail(err));
     },
   });
   const unpairBtn = h("button", {
     class: "btn danger",
     textContent: "Unpair",
     onclick: async () => {
-      if ((await ask("Stop syncing with your phone? Logins stay in this browser.", { ok: "Unpair", danger: true })) !== null) send({ type: "unpair" }).then(rerender);
+      if (
+        (await ask(
+          "Stop syncing with your phone? Logins stay in this browser.",
+          { ok: "Unpair", danger: true },
+        )) !== null
+      )
+        send({ type: "unpair" }).then(rerender);
     },
   });
   const auto = checkbox(info.autoSync);
-  auto.onchange = () => send({ type: "setAutoSync", on: auto.checked }).then(rerender, fail(err));
+  auto.onchange = () =>
+    send({ type: "setAutoSync", on: auto.checked }).then(rerender, fail(err));
   box.replaceChildren(
     h(
       "p",
@@ -746,6 +1150,7 @@ async function renderSync(box: HTMLElement) {
 
 // Lets the background notice the popup closing ("As soon as I close this popup").
 // Reconnects if the background restarts, so it still sees the close.
-const holdPort = (): void => chrome.runtime.connect({ name: "popup" }).onDisconnect.addListener(holdPort);
+const holdPort = (): void =>
+  chrome.runtime.connect({ name: "popup" }).onDisconnect.addListener(holdPort);
 holdPort();
 start().catch((e) => show(h("p", { class: "error" }, String(e))));
