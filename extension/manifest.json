@@ -1,0 +1,17 @@
+{
+  "manifest_version": 3,
+  "name": "Vaultly",
+  "version": "1.3.0",
+  "description": "Vaultly password manager for Chrome and Brave: encrypted logins, autofill and save.",
+  "icons": { "128": "icons/icon.png" },
+  "action": { "default_popup": "popup.html", "default_icon": { "128": "icons/icon.png" } },
+  "background": { "service_worker": "dist/background.js" },
+  "permissions": ["storage", "privacy", "activeTab"],
+  "content_scripts": [
+    {
+      "matches": ["http://*/*", "https://*/*"],
+      "js": ["dist/content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

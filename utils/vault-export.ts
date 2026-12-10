@@ -103,7 +103,24 @@ export async function pickJsonFileContent(): Promise<string | null> {
   return file.text();
 }
 
-export function parseDecryptedImport(content: string): VaultEntry[] {
+export interface ParsedImport {
+  entries: VaultEntry[];
+  /** Entries in the file that couldn't be read (wrong shape). */
+  invalid: number;
+}
+
+/** Keeps the readable entries (with fresh ids); fails only when none are. */
+function readEntries(list: unknown, notAVault: string): ParsedImport {
+  if (!Array.isArray(list)) throw new Error(notAVault);
+  const entries = list.filter(isValidEntryShape);
+  if (list.length > 0 && entries.length === 0) throw new Error(notAVault);
+  return {
+    entries: entries.map((entry) => ({ ...entry, id: Crypto.randomUUID() })),
+    invalid: list.length - entries.length,
+  };
+}
+
+export function parseDecryptedImport(content: string): ParsedImport {
   let parsed: unknown;
   try {
     parsed = JSON.parse(content);
@@ -111,11 +128,7 @@ export function parseDecryptedImport(content: string): VaultEntry[] {
     throw new Error("That file isn't valid JSON.");
   }
 
-  if (!Array.isArray(parsed) || !parsed.every(isValidEntryShape)) {
-    throw new Error("That file doesn't look like a decrypted vault export.");
-  }
-
-  return parsed.map((entry) => ({ ...entry, id: Crypto.randomUUID() }));
+  return readEntries(parsed, "That file doesn't look like a decrypted vault export.");
 }
 
 /**
@@ -127,7 +140,7 @@ export function parseDecryptedImport(content: string): VaultEntry[] {
 export async function parseEncryptedImport(
   content: string,
   pin: string,
-): Promise<VaultEntry[]> {
+): Promise<ParsedImport> {
   let parsed: unknown;
   try {
     parsed = JSON.parse(content);
@@ -155,9 +168,5 @@ export async function parseEncryptedImport(
     );
   }
 
-  if (!Array.isArray(decrypted) || !decrypted.every(isValidEntryShape)) {
-    throw new Error("Decrypted content doesn't look like a valid vault.");
-  }
-
-  return decrypted.map((entry) => ({ ...entry, id: Crypto.randomUUID() }));
+  return readEntries(decrypted, "Decrypted content doesn't look like a valid vault.");
 }

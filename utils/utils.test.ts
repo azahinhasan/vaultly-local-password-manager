@@ -216,3 +216,25 @@ test("self-destruct policy", () => {
   // the registry holds no secrets: just ids and numbers
   assert.ok(!JSON.stringify(reg).includes("hash"));
 });
+
+import { importSummary, planImport, sameLogin } from "./import-merge.ts";
+
+test("import skips logins already saved", () => {
+  const vault = [
+    { platform: "GitHub", username: "me", password: "old" },
+    { platform: "Wi-Fi", password: "home123" }, // no username: compared by password
+  ];
+  const file = [
+    { platform: "github ", username: "ME", password: "new" }, // same account, changed password
+    { platform: "GitHub", username: "other", password: "x" }, // different account
+    { platform: "GitHub", username: "other", password: "x" }, // twice in the same file
+    { platform: "Wi-Fi", password: "home123" },
+    { platform: "Wi-Fi", password: "office456" },
+  ];
+  const { toAdd, duplicates } = planImport(vault, file);
+  assert.deepEqual(toAdd.map((e) => e.password), ["x", "office456"]);
+  assert.equal(duplicates, 3);
+  assert.equal(sameLogin({ platform: "X", phone: "+880 17-11", password: "a" }, { platform: "x", phone: "8801711", password: "b" }), true);
+  assert.equal(importSummary(2, 3, 1), "Imported 2 · Already saved 3 · Not imported 1 (unreadable)");
+  assert.equal(importSummary(0, 0, 0), "Imported 0");
+});

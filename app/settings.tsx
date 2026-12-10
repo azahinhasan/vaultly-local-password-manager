@@ -19,12 +19,12 @@ import {
   parseDecryptedImport,
   parseEncryptedImport,
   pickJsonFileContent,
+  type ParsedImport,
 } from "@/utils/vault-export";
+import { importSummary, planImport } from "@/utils/import-merge";
 import {
-  isSameEntry,
   loadEncryptedVault,
   saveEncryptedVault,
-  VaultEntry,
 } from "@/utils/vault-storage";
 import {
   disableBiometric,
@@ -199,27 +199,18 @@ export default function SettingsScreen() {
     });
   };
 
-  const finishImport = async (imported: VaultEntry[]) => {
+  const finishImport = async ({ entries: imported, invalid }: ParsedImport) => {
     try {
       const currentEntries = await loadEncryptedVault(vaultKey);
-      const newEntries = imported.filter(
-        (candidate) =>
-          !currentEntries.some((existing) => isSameEntry(existing, candidate)),
-      );
-      const skipped = imported.length - newEntries.length;
+      const { toAdd, duplicates } = planImport(currentEntries, imported);
 
-      if (newEntries.length > 0) {
-        const updated = [...currentEntries, ...newEntries];
-        await saveEncryptedVault(updated, vaultKey);
+      if (toAdd.length > 0) {
+        await saveEncryptedVault([...currentEntries, ...toAdd], vaultKey);
       }
 
-      const addedMessage = `Added ${newEntries.length} ${newEntries.length === 1 ? "entry" : "entries"}.`;
       setDialog({
-        title: newEntries.length > 0 ? "Import complete" : "Nothing new to import",
-        message:
-          skipped > 0
-            ? `${addedMessage} Skipped ${skipped} already in your vault.`
-            : addedMessage,
+        title: toAdd.length > 0 ? "Import complete" : "Nothing new to import",
+        message: importSummary(toAdd.length, duplicates, invalid),
         options: [{ label: "OK" }],
       });
     } catch (e) {

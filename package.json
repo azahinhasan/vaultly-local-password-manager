@@ -11,12 +11,13 @@
     "ios": "expo run:ios",
     "web": "expo start --web",
     "lint": "expo lint",
-    "test": "node --test utils/",
+    "test": "node --test utils/ extension/src/",
     "build:local": "expo prebuild --platform android --no-install && expo run:android --variant release",
     "build:apk": "eas build --platform android --profile preview",
     "update:preview": "eas update --branch preview",
     "build:production": "eas build --platform android --profile production",
-    "update:production": "eas update --branch production"
+    "update:production": "eas update --branch production",
+    "build:extension": "tsc -p extension && esbuild extension/src/background.ts extension/src/content.ts extension/src/popup.ts --bundle --outdir=extension/dist --target=chrome120"
   },
   "dependencies": {
     "@expo/vector-icons": "^15.0.3",
@@ -58,7 +59,9 @@
     "react-native-worklets": "0.5.1"
   },
   "devDependencies": {
+    "@types/chrome": "^0.3.10",
     "@types/react": "~19.1.0",
+    "esbuild": "^0.28.2",
     "eslint": "^9.25.0",
     "eslint-config-expo": "~10.0.0",
     "typescript": "~5.9.2"

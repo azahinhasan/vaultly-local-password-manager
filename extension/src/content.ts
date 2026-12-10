@@ -1,0 +1,312 @@
+import { send } from "./send.ts";
+
+// Runs inside web pages: shows the fill dropdown on login fields and the
+// "Save to Vaultly?" bar after a login. The UI lives in a closed shadow root so
+// the page can't read or restyle it. Passwords are only fetched on a click.
+
+const el = <K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, text = "") => {
+  const e = document.createElement(tag);
+  e.className = cls;
+  e.textContent = text;
+  return e;
+};
+
+// Built with createElement/textContent, never innerHTML: sites with Trusted
+// Types (Facebook, Google, YouTube) throw on innerHTML, which would stop this script.
+const host = document.createElement("vaultly-ui");
+const root = host.attachShadow({ mode: "closed" });
+const drop = el("div", "box drop");
+const bar = el("div", "box bar");
+drop.hidden = bar.hidden = true;
+root.append(
+  el(
+    "style",
+    "",
+    `:host { all: initial; }
+  .box { position: fixed; z-index: 2147483647; font: 14px system-ui, sans-serif; color: #111;
+    background: #fff; border: 2px solid #111; border-radius: 10px; box-shadow: 4px 4px 0 #111; overflow: hidden; }
+  .row { display: block; width: 100%; padding: 9px 12px; border: 0; background: none; text-align: left;
+    cursor: pointer; font: inherit; color: inherit; }
+  .row:hover, .row:focus { background: #00E5A0; outline: none; }
+  .row b { display: block; font-weight: 800; }
+  .row span, .note { color: #555; font-size: 12px; }
+  .note { padding: 10px 12px; }
+  .bar { top: 16px; right: 16px; width: 340px; padding: 14px; animation: slide-in .25s ease-out; }
+  .bar.leaving { animation: slide-out .25s ease-in forwards; }
+  .head { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 12px; }
+  .head p { flex: 1; margin: 0; font-weight: 700; }
+  .x { flex: none; width: 26px; height: 26px; margin: -4px -4px 0 0; border: 0; border-radius: 6px; background: none;
+    font: 700 18px/1 system-ui; color: #555; cursor: pointer; }
+  .x:hover, .x:focus-visible { background: #eee; color: #111; outline: none; }
+  .actions { display: flex; flex-wrap: wrap; gap: 8px; }
+  .btn { padding: 7px 12px; border: 2px solid #111; border-radius: 8px; font: 800 13px system-ui;
+    background: #fff; cursor: pointer; }
+  .btn:active { transform: translate(1px, 1px); }
+  .btn.primary { background: #00E5A0; }
+  .btn.quiet { border-color: transparent; color: #555; padding-inline: 6px; }
+  .done { display: flex; align-items: center; gap: 12px; font-weight: 800; }
+  .check { flex: none; width: 34px; height: 34px; border-radius: 50%; background: #00E5A0; border: 2px solid #111;
+    display: grid; place-items: center; animation: pop .35s cubic-bezier(.2, 1.6, .4, 1); }
+  .check path { fill: none; stroke: #111; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round;
+    stroke-dasharray: 24; stroke-dashoffset: 24; animation: draw .3s .2s ease-out forwards; }
+  @keyframes slide-in { from { opacity: 0; transform: translateY(-12px); } }
+  @keyframes slide-out { to { opacity: 0; transform: translateY(-12px); } }
+  @keyframes pop { from { transform: scale(0); } }
+  @keyframes draw { to { stroke-dashoffset: 0; } }
+  @media (prefers-reduced-motion: reduce) { * { animation-duration: 1ms !important; animation-delay: 0s !important; } }`,
+  ),
+  drop,
+  bar,
+);
+const mount = () => host.isConnected || document.documentElement.append(host);
+
+// ---- finding login fields ----
+const isPassword = (e: unknown): boolean =>
+  e instanceof HTMLInputElement && e.type === "password";
+const visible = (e: HTMLElement) => e.getClientRects().length > 0;
+const scopeOf = (e: Element): ParentNode => (e as HTMLInputElement).form ?? e.closest("form") ?? document;
+const passwordIn = (scope: ParentNode) =>
+  [...scope.querySelectorAll<HTMLInputElement>("input[type=password]")].find(visible) ?? null;
+const ID_TYPES = ["text", "email", "tel"];
+const looksLikeLogin = (i: HTMLInputElement) =>
+  /user|email|login|phone|mobile|account|identifier/i.test(`${i.autocomplete} ${i.name} ${i.id}`);
+
+/** The username/email/phone field that goes with a password field: the last visible one before it. */
+function identifierFor(pw: HTMLInputElement | null, scope: ParentNode) {
+  const fields = [...scope.querySelectorAll<HTMLInputElement>("input")].filter(
+    (i) => ID_TYPES.includes(i.type) && visible(i),
+  );
+  if (!pw) return fields.find(looksLikeLogin) ?? null;
+  const before = fields.filter((i) => i.compareDocumentPosition(pw) & Node.DOCUMENT_POSITION_FOLLOWING);
+  return before.at(-1) ?? null;
+}
+
+/** Sets a value so React/Vue/Angular pages notice it too. */
+function setValue(input: HTMLInputElement, value: string) {
+  Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(input, value);
+  input.dispatchEvent(new Event("input", { bubbles: true }));
+  input.dispatchEvent(new Event("change", { bubbles: true }));
+}
+
+// ---- fill dropdown ----
+let anchor: HTMLInputElement | null = null;
+const hideDrop = () => {
+  drop.hidden = true;
+  anchor = null;
+};
+
+function placeDrop(field: HTMLInputElement) {
+  const r = field.getBoundingClientRect();
+  Object.assign(drop.style, {
+    top: `${r.bottom + 4}px`,
+    left: `${r.left}px`,
+    width: `${Math.max(r.width, 260)}px`,
+  });
+  mount();
+  drop.hidden = false;
+  anchor = field;
+}
+
+interface Item {
+  id: string;
+  platform: string;
+  login: string;
+  protected: boolean;
+}
+
+async function showDrop(field: HTMLInputElement) {
+  const res = await send<{ locked?: boolean; items?: Item[] }>({ type: "matches" }).catch(() => null);
+  if (!res || document.activeElement !== field) return;
+  drop.replaceChildren();
+  if (res.locked) {
+    drop.append(el("div", "note", "Vaultly is locked. Click the Vaultly icon in the toolbar to unlock."));
+  } else if (res.items?.length) {
+    for (const item of res.items) {
+      const row = el("button", "row");
+      row.append(
+        el("b", "", item.platform),
+        el("span", "", item.protected ? "🔒 Protected · PIN required" : item.login || "No username"),
+      );
+      row.addEventListener("pointerdown", (e) => e.preventDefault()); // keep focus in the field
+      row.addEventListener("click", () => (item.protected ? askProtected(field, item.id) : fill(field, item.id)));
+      drop.append(row);
+    }
+  } else return hideDrop();
+  placeDrop(field);
+}
+
+/** The login and password fields that go with the field the user picked. */
+function fieldsFor(field: HTMLInputElement) {
+  const scope = scopeOf(field);
+  const onPassword = field.type === "password";
+  const pw = onPassword ? field : passwordIn(scope);
+  const idField = onPassword ? identifierFor(pw, scope) : field;
+  const kind = idField?.type === "email" ? "email" : idField?.type === "tel" ? "phone" : null;
+  return { pw, idField, kind };
+}
+
+function put(field: HTMLInputElement, login: string, password: string) {
+  const { pw, idField } = fieldsFor(field);
+  if (idField && login) setValue(idField, login);
+  if (pw) setValue(pw, password);
+}
+
+async function fill(field: HTMLInputElement, id: string) {
+  hideDrop();
+  const res = await send<{ login: string; password: string }>({ type: "fill", id, kind: fieldsFor(field).kind }).catch(
+    () => null,
+  );
+  if (res) put(field, res.login, res.password);
+}
+
+// Protected login: the PIN is typed in Vaultly's popup; the background sends the
+// login back to this page only after the PIN is right.
+let protectedField: HTMLInputElement | null = null;
+
+async function askProtected(field: HTMLInputElement, id: string) {
+  protectedField = field;
+  const res = await send<{ opened: boolean }>({ type: "askProtectedFill", id, kind: fieldsFor(field).kind }).catch(
+    () => null,
+  );
+  drop.replaceChildren(
+    el(
+      "div",
+      "note",
+      res?.opened
+        ? "Enter the PIN in the Vaultly popup."
+        : "Click the Vaultly icon in the toolbar and enter the PIN to fill this login.",
+    ),
+  );
+  setTimeout(hideDrop, 5000);
+}
+
+chrome.runtime.onMessage.addListener((msg, sender) => {
+  if (sender.id !== chrome.runtime.id || msg?.type !== "vaultlyFill" || !protectedField) return;
+  put(protectedField, msg.login, msg.password);
+  protectedField = null;
+});
+
+function maybeShow(f: EventTarget | null) {
+  if (!(f instanceof HTMLInputElement) || f === anchor) return;
+  if (isPassword(f)) return void showDrop(f);
+  if (!ID_TYPES.includes(f.type)) return;
+  // A username field: the one before a password field, or (two-step logins) one named like a login.
+  const pw = passwordIn(scopeOf(f));
+  if (pw ? identifierFor(pw, scopeOf(f)) === f : looksLikeLogin(f)) showDrop(f);
+}
+document.addEventListener("focusin", (e) => maybeShow(e.target), true);
+// Clicking a field that already has focus (pages often autofocus the email box) fires no focusin.
+document.addEventListener("click", (e) => maybeShow(e.target), true);
+maybeShow(document.activeElement);
+document.addEventListener("focusout", (e) => e.target === anchor && hideDrop(), true);
+document.addEventListener("keydown", (e) => e.key === "Escape" && hideDrop(), true);
+addEventListener("scroll", () => anchor && placeDrop(anchor), true);
+addEventListener("resize", hideDrop);
+
+// ---- offer to save after a login ----
+let lastOffered = "";
+
+function capture(from: Element) {
+  const scope = scopeOf(from);
+  const pw = [...scope.querySelectorAll<HTMLInputElement>("input[type=password]")].find((p) => p.value);
+  if (!pw) return;
+  const login = identifierFor(pw, scope)?.value.trim() ?? "";
+  if (lastOffered === login + "\n" + pw.value) return;
+  lastOffered = login + "\n" + pw.value;
+  // If the page doesn't navigate (single-page apps), show the bar here; if it
+  // does, the next page asks for the pending save on load.
+  send({ type: "offerSave", login, password: pw.value })
+    .then(() => setTimeout(showSaveBar, 1500))
+    .catch(() => {});
+}
+
+const SUBMIT_TEXT = /log\s?in|sign\s?in|continue|next|submit|verify/i;
+document.addEventListener("submit", (e) => e.target instanceof Element && capture(e.target), true);
+document.addEventListener(
+  "click",
+  (e) => {
+    const b = (e.target as Element | null)?.closest?.("button, input[type=submit], [role=button]");
+    if (!b) return;
+    const isSubmit =
+      (b as HTMLButtonElement).type === "submit" || SUBMIT_TEXT.test(b.textContent || (b as HTMLInputElement).value || "");
+    if (isSubmit) capture(b);
+  },
+  true,
+);
+document.addEventListener(
+  "keydown",
+  (e) => e.key === "Enter" && e.target instanceof HTMLInputElement && capture(e.target),
+  true,
+);
+
+async function showSaveBar() {
+  if (!bar.hidden) return;
+  const p = await send<{ has: boolean; platform?: string; login?: string }>({ type: "pendingSave" }).catch(() => null);
+  if (!p?.has) return;
+  const text = el("p", "", `Save ${p.login || "this login"} for ${p.platform} to Vaultly?`);
+  const x = el("button", "x", "×");
+  x.setAttribute("aria-label", "Close");
+  const save = el("button", "btn primary", "Save");
+  const later = el("button", "btn", "Not now");
+  const never = el("button", "btn quiet", "Never for this site");
+
+  let closing = false;
+  const close = () => {
+    if (closing) return;
+    closing = true;
+    bar.classList.add("leaving");
+    setTimeout(() => {
+      bar.hidden = true;
+      bar.classList.remove("leaving");
+    }, 250);
+  };
+  const dismiss = (type: "dismissSave" | "neverSave") => () => {
+    send({ type }).catch(() => {});
+    close();
+  };
+  x.onclick = later.onclick = dismiss("dismissSave");
+  never.onclick = dismiss("neverSave");
+
+  save.onclick = async () => {
+    save.disabled = true;
+    const r = await send<{ saved?: boolean; locked?: boolean; updated?: boolean }>({ type: "confirmSave" }).catch(() => null);
+    save.disabled = false;
+    if (r?.locked) {
+      text.textContent = "Vaultly is locked. Unlock it from the toolbar icon, then press Save again.";
+      return;
+    }
+    if (!r?.saved) {
+      text.textContent = "Couldn't save. Try again from the Vaultly popup.";
+      return;
+    }
+    const done = el("div", "done");
+    done.append(checkmark(), r.updated ? "Password updated in Vaultly" : "Saved to Vaultly");
+    bar.replaceChildren(done);
+    setTimeout(close, 1800);
+  };
+
+  const head = el("div", "head");
+  head.append(text, x);
+  const actions = el("div", "actions");
+  actions.append(save, later, never);
+  bar.replaceChildren(head, actions);
+  mount();
+  bar.hidden = false;
+}
+
+/** An animated tick (SVG built without innerHTML; see the Trusted Types note above). */
+function checkmark() {
+  const NS = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(NS, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("width", "20");
+  svg.setAttribute("height", "20");
+  const path = document.createElementNS(NS, "path");
+  path.setAttribute("d", "M5 12.5l4.5 4.5L19 7.5");
+  svg.append(path);
+  const circle = el("div", "check");
+  circle.append(svg);
+  return circle;
+}
+
+showSaveBar();
