@@ -18,6 +18,7 @@ import {
   pairConfirm,
   pairStart,
   scanForPhones,
+  resealConfig,
   setAddress,
   syncInfo,
   syncNow,
@@ -385,6 +386,21 @@ async function handle(msg: Record<string, any>, sender: Sender): Promise<unknown
     case "remove":
       await deleteIds(await needKey(), [String(msg.id)]);
       return {};
+
+    case "changeMaster": {
+      // Same check as unlock: wrong guesses count toward throttling and self-destruct.
+      const old = await checkMaster(String(msg.current), await needKey());
+      if (!old) throw new Error("The current master password is wrong.");
+      const next = String(msg.next);
+      if (next.length < 8) throw new Error("Use at least 8 characters.");
+      const { key, stored: fresh } = await createVault(next); // new salt, new key
+      const syncConfig = await resealConfig(old, key); // also waits for a running sync
+      const vault = await sealVault(await load(old), key, fresh.salt);
+      // One write, so the logins and pairing never end up under different passwords.
+      await chrome.storage.local.set<Record<string, unknown>>(syncConfig ? { vault, syncConfig } : { vault });
+      await startSession(key); // also replaces a key kept for "1 day…never"
+      return {};
+    }
 
     case "wipe": {
       const key = await checkMaster(String(msg.password), await needKey());

@@ -196,6 +196,16 @@ export function syncNow(vaultKey: CryptoKey, vault: VaultAccess, manual = false)
   return running;
 }
 
+/**
+ * For a master password change: waits out a sync in progress (it holds the old
+ * key), then returns the pairing settings sealed with the new key (null if unpaired).
+ */
+export async function resealConfig(oldKey: CryptoKey, newKey: CryptoKey): Promise<StoredVault | null> {
+  await running?.catch(() => {});
+  const cfg = await loadConfig(oldKey);
+  return cfg ? sealVault(cfg, newKey, "") : null;
+}
+
 async function doSync(vaultKey: CryptoKey, vault: VaultAccess, manual: boolean): Promise<{ changed: number }> {
   const cfg = await loadConfig(vaultKey);
   if (!cfg) throw new Error("Not paired with a phone.");

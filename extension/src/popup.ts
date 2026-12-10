@@ -89,6 +89,35 @@ function ask(message: string, opts: { ok: string; danger?: boolean; value?: stri
   });
 }
 
+// 24×24 stroke icons (Feather, MIT).
+const ICONS = {
+  add: "M12 5v14M5 12h14",
+  settings:
+    "M9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z",
+  eye: "M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8zM9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0",
+  eyeOff:
+    "M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24M1 1l22 22",
+  lock: "M5 11h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2zM7 11V7a5 5 0 0 1 10 0v4",
+};
+
+function svgIcon(d: string) {
+  const ns = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(ns, "svg");
+  svg.setAttribute("viewBox", "0 0 24 24");
+  svg.setAttribute("aria-hidden", "true");
+  const path = document.createElementNS(ns, "path");
+  path.setAttribute("d", d);
+  svg.append(path);
+  return svg;
+}
+
+/** Square icon button; the label is its tooltip and what screen readers say. */
+const iconButton = (d: string, label: string, onclick: () => void) => {
+  const b = h("button", { class: "btn icon", title: label, onclick }, svgIcon(d));
+  b.setAttribute("aria-label", label);
+  return b;
+};
+
 async function activeTab() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
   return tab;
@@ -215,6 +244,23 @@ async function listView(message = "") {
 
   const search = h("input", { type: "search", placeholder: `Search ${entries.length} logins` });
   const list = h("div", { class: "list" });
+
+  // Site names and usernames are blurred until hovered, unless the user turned that off (on by default).
+  let showDetails = !!(await chrome.storage.local.get("showDetails")).showDetails;
+  const eye = iconButton("", "", () => {
+    showDetails = !showDetails;
+    void chrome.storage.local.set({ showDetails });
+    applyDetails();
+  });
+  const applyDetails = () => {
+    list.classList.toggle("blur", !showDetails);
+    const label = showDetails ? "Blur sites and usernames until I hover" : "Always show sites and usernames";
+    eye.title = label;
+    eye.setAttribute("aria-label", label);
+    eye.setAttribute("aria-pressed", String(!showDetails));
+    eye.replaceChildren(svgIcon(showDetails ? ICONS.eye : ICONS.eyeOff));
+  };
+  applyDetails();
   const status = h("p", { class: "hint", textContent: message });
 
   // Protected logins ask for their PIN first, then come back to the list.
@@ -244,8 +290,8 @@ async function listView(message = "") {
           h(
             "button",
             { class: "entry-main", onclick: () => open(e) },
-            h("b", {}, e.platform, matches.includes(e) ? " · this site" : ""),
-            h("span", {}, sub, e.noSync ? " · not synced" : ""),
+            h("b", {}, h("span", { class: "secret" }, e.platform), matches.includes(e) ? " · this site" : ""),
+            h("span", { class: e.requirePin ? "" : "secret" }, sub, e.noSync ? " · not synced" : ""),
           ),
           !!login && h("button", { class: "mini", textContent: "User", title: "Copy username", onclick: () => copy(e, "Username", login) }),
           h("button", { class: "mini", textContent: "Pass", title: "Copy password", onclick: () => copy(e, "Password", e.password) }),
@@ -262,9 +308,10 @@ async function listView(message = "") {
       "div",
       { class: "top" },
       h("h1", {}, "Vaultly"),
-      h("button", { class: "btn", textContent: "+ Add", onclick: () => editView(null, url) }),
-      h("button", { class: "btn", textContent: "Settings", onclick: () => settingsView().catch(fail(status)) }),
-      h("button", { class: "btn", textContent: "Lock", onclick: () => send({ type: "lock" }).then(unlockView) }),
+      iconButton(ICONS.add, "Add a login", () => editView(null, url)),
+      eye,
+      iconButton(ICONS.settings, "Settings", () => void settingsView().catch(fail(status))),
+      iconButton(ICONS.lock, "Lock", () => void send({ type: "lock" }).then(unlockView)),
     ),
     search,
     status,
@@ -392,6 +439,16 @@ function editView(entry: Entry | null, url: string | null = null) {
   );
 }
 
+/**
+ * A collapsible Settings card. They share a name, so opening one closes the
+ * others (Chrome 120+); older browsers just let several stay open.
+ */
+function group(title: string, summary: string, ...body: (Node | string)[]) {
+  const d = h("details", { class: "group" }, h("summary", {}, h("span", {}, title, h("small", {}, summary))), h("div", { class: "body" }, ...body));
+  d.setAttribute("name", "settings");
+  return d;
+}
+
 async function settingsView() {
   const status = h("p", { class: "hint" });
 
@@ -447,6 +504,24 @@ async function settingsView() {
   };
   await renderNever();
 
+  const curPw = h("input", { type: "password", placeholder: "Current master password" });
+  const newPw = h("input", { type: "password", placeholder: "New master password (8+ characters)" });
+  const newPw2 = h("input", { type: "password", placeholder: "Type the new one again" });
+  const pwMsg = errorLine();
+  const changePw = h("button", { class: "btn primary", textContent: "Change master password" });
+  changePw.onclick = () => {
+    pwMsg.className = "error";
+    if (newPw.value !== newPw2.value) return void (pwMsg.textContent = "The new passwords don't match.");
+    changePw.disabled = true;
+    send({ type: "changeMaster", current: curPw.value, next: newPw.value })
+      .then(() => {
+        for (const i of [curPw, newPw, newPw2]) i.value = "";
+        pwMsg.className = "hint ok";
+        pwMsg.textContent = "Master password changed. Use the new one from now on.";
+      }, fail(pwMsg))
+      .finally(() => (changePw.disabled = false));
+  };
+
   const wipePassword = h("input", { type: "password", placeholder: "Master password" });
   const wipeErr = errorLine();
   const wipe = h("button", { class: "btn danger-fill", textContent: "Delete all logins" });
@@ -457,55 +532,75 @@ async function settingsView() {
     wipePassword.value = "";
   };
 
-  show(
-    h("div", { class: "top" }, h("h1", {}, "Settings"), h("button", { class: "btn", textContent: "Back", onclick: () => listView() })),
-
-    h("h2", {}, "Locking"),
-    keep.el,
-    h("p", { class: "hint" }, "The Lock button on the main screen locks straight away, whatever you pick."),
-
-    h("h2", {}, "Sync with your phone"),
-    syncBox,
-
-    h("h2", {}, "Use Vaultly instead of the browser"),
-    option(
-      stopBrowser,
-      "Stop the browser asking to save passwords",
-      saving.canChange
-        ? "Also stops its \"suggested strong password\". Vaultly offers to save instead."
-        : "Another extension or a policy controls this setting.",
-    ),
-    h(
-      "p",
-      { class: "hint" },
-      "The browser still lists passwords it already saved, on top of Vaultly's list, and no extension can hide that. To get rid of it:",
-    ),
-    h(
-      "ol",
-      { class: "steps" },
-      h("li", {}, "Check that Vaultly fills your logins (import them below first)."),
-      h("li", {}, "Delete the passwords saved in the browser.", " ", h("button", { class: "mini", textContent: "Open saved passwords", onclick: openPage("passwords") })),
-      h("li", {}, "Turn off \"Offer to save passwords\" and \"Sign in automatically\".", " ", h("button", { class: "mini", textContent: "Open password settings", onclick: openPage("settings") })),
-    ),
-
-    h("h2", {}, "Never offer to save on"),
-    neverBox,
-
-    h("h2", {}, "Import from Chrome or Brave"),
-    h(
-      "p",
-      { class: "hint" },
-      "In the browser's password settings choose Export passwords, then pick the CSV file here. Logins you already have are skipped.",
-    ),
-    file,
-    status,
-
-    h("h2", {}, "Delete all logins"),
+  const danger = group(
+    "Delete all logins",
+    "Removes every login from this browser",
     h("p", { class: "hint" }, "Removes every login from this browser and unpairs your phone, so they don't sync back. Logins on your phone are not touched. It can't be undone."),
     wipePassword,
     wipeErr,
     wipe,
+  );
+  danger.classList.add("danger-zone");
 
+  show(
+    h("div", { class: "top" }, h("h1", {}, "Settings"), h("button", { class: "btn", textContent: "Back", onclick: () => listView() })),
+
+    group(
+      "Security",
+      "When Vaultly locks, master password",
+      h("h3", {}, "Lock Vaultly"),
+      keep.el,
+      h("p", { class: "hint" }, "The lock button on the main screen locks straight away, whatever you pick."),
+      h("h3", {}, "Change master password"),
+      h("p", { class: "hint" }, "Your logins are re-encrypted with the new password. Your phone's PIN and sync pairing don't change."),
+      curPw,
+      newPw,
+      newPw2,
+      pwMsg,
+      changePw,
+    ),
+
+    group("Sync with your phone", "Pair, sync now, automatic or manual", syncBox),
+
+    group(
+      "Autofill & saving",
+      "Use Vaultly instead of the browser, sites never to save",
+      option(
+        stopBrowser,
+        "Stop the browser asking to save passwords",
+        saving.canChange
+          ? "Also stops its \"suggested strong password\". Vaultly offers to save instead."
+          : "Another extension or a policy controls this setting.",
+      ),
+      h(
+        "p",
+        { class: "hint" },
+        "The browser still lists passwords it already saved, on top of Vaultly's list, and no extension can hide that. To get rid of it:",
+      ),
+      h(
+        "ol",
+        { class: "steps" },
+        h("li", {}, "Check that Vaultly fills your logins (import them first)."),
+        h("li", {}, "Delete the passwords saved in the browser.", " ", h("button", { class: "mini", textContent: "Open saved passwords", onclick: openPage("passwords") })),
+        h("li", {}, "Turn off \"Offer to save passwords\" and \"Sign in automatically\".", " ", h("button", { class: "mini", textContent: "Open password settings", onclick: openPage("settings") })),
+      ),
+      h("h3", {}, "Never offer to save on"),
+      neverBox,
+    ),
+
+    group(
+      "Import",
+      "From Chrome or Brave (CSV)",
+      h(
+        "p",
+        { class: "hint" },
+        "In the browser's password settings choose Export passwords, then pick the CSV file here. Logins you already have are skipped.",
+      ),
+      file,
+      status,
+    ),
+
+    danger,
   );
 }
 
