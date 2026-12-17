@@ -476,3 +476,57 @@ test("entry check: kinds and their fields are validated", () => {
   assert.equal(isValidEntryShape({ ...base, kind: "rocket" }), false);
   assert.equal(isValidEntryShape({ ...base, card: { number: "4111" } }), false); // card data on a login
 });
+
+import { groupCode, parseTotp, totpCode } from "./totp.ts";
+
+test("2FA codes match the RFC 6238 test values", () => {
+  // The RFC's keys are the ASCII strings "1234567890..." (20, 32 and 64 bytes), in base32.
+  const b32 = (ascii: string) => {
+    const A = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+    let bits = "";
+    for (const c of ascii) bits += c.charCodeAt(0).toString(2).padStart(8, "0");
+    return (bits.match(/.{1,5}/g) ?? []).map((b) => A[parseInt(b.padEnd(5, "0"), 2)]).join("");
+  };
+  const k1 = b32("12345678901234567890");
+  const k256 = b32("12345678901234567890123456789012");
+  const k512 = b32("1234567890123456789012345678901234567890123456789012345678901234");
+  const at = (s: number) => s * 1000;
+  assert.equal(totpCode({ secret: k1, digits: 8 }, at(59)).code, "94287082");
+  assert.equal(totpCode({ secret: k1, digits: 8 }, at(1111111109)).code, "07081804");
+  assert.equal(totpCode({ secret: k1, digits: 8 }, at(20000000000)).code, "65353130"); // counter past 32 bits
+  assert.equal(totpCode({ secret: k256, digits: 8, algorithm: "SHA256" }, at(59)).code, "46119246");
+  assert.equal(totpCode({ secret: k512, digits: 8, algorithm: "SHA512" }, at(59)).code, "90693936");
+  assert.equal(totpCode({ secret: k1 }, at(59)).code, "287082"); // default 6 digits
+  assert.equal(totpCode({ secret: k1 }, at(59)).secondsLeft, 1);
+  assert.equal(groupCode("287082"), "287 082");
+});
+
+test("2FA setup: QR links and plain keys are read, bad ones refused", () => {
+  const link = "otpauth://totp/GitHub:ann%40x.com?secret=jbsw y3dp ehpk3pxp&issuer=GitHub&digits=8&period=60";
+  assert.deepEqual(parseTotp(link), { secret: "JBSWY3DPEHPK3PXP", digits: 8, period: 60, issuer: "GitHub", account: "ann@x.com" });
+  assert.deepEqual(parseTotp("otpauth://totp/ann?secret=JBSWY3DPEHPK3PXP"), { secret: "JBSWY3DPEHPK3PXP", issuer: undefined, account: "ann" });
+  assert.deepEqual(parseTotp("  jbsw-y3dp-ehpk-3pxp "), { secret: "JBSWY3DPEHPK3PXP" });
+  assert.equal(parseTotp("otpauth://hotp/x?secret=JBSWY3DPEHPK3PXP&counter=1"), null); // counter codes not supported
+  assert.equal(parseTotp("JBSW1"), null); // 1 isn't base32
+  assert.equal(parseTotp("JBSWY3DP"), null); // too short to be a real key
+  assert.equal(parseTotp("otpauth://totp/x?secret=JBSWY3DPEHPK3PXP&digits=12"), null);
+  assert.equal(parseTotp("otpauth://totp/x?secret=JBSWY3DPEHPK3PXP&algorithm=MD5"), null);
+  assert.ok(isValidEntryShape({ platform: "a", password: "b", totp: { secret: "JBSWY3DPEHPK3PXP" } }));
+  assert.ok(!isValidEntryShape({ platform: "a", password: "b", totp: { secret: "nope!" } }));
+  assert.ok(!isValidEntryShape({ platform: "a", password: "b", totp: "JBSWY3DPEHPK3PXP" }));
+});
+
+test("removing a duplicate never loses a 2FA key", () => {
+  const totp = { secret: "JBSWY3DPEHPK3PXP" };
+  const { entries } = removeDuplicates(
+    [
+      { id: "a", platform: "GitHub", email: "a@x.com", password: "p", updatedAt: 1, totp },
+      { id: "b", platform: "GitHub", email: "a@x.com", password: "p", updatedAt: 2 },
+    ],
+    50,
+  );
+  assert.equal(entries.length, 1);
+  assert.equal(entries[0].id, "b");
+  assert.deepEqual(entries[0].totp, totp);
+  assert.equal(entries[0].updatedAt, 50); // dated, so the other device takes the key too
+});

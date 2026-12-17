@@ -281,6 +281,53 @@ interface Item {
   platform: string;
   login: string;
   protected: boolean;
+  hasCode?: boolean;
+}
+
+// ---- 2FA code fields ----
+// Loose on purpose: the dropdown only appears if this site has a login with a 2FA key.
+const CODE_HINT = /one.?time|otp|2fa|mfa|two.?factor|verif|auth.{0,12}code|security.?code|\bcode\b|token/i;
+const NOT_CODE = /promo|coupon|voucher|gift|zip|postal|country|referr?al/i;
+const isCodeField = (f: HTMLInputElement) => {
+  if (!["text", "tel", "number", ""].includes(f.type)) return false;
+  if (/one-time-code/i.test(f.autocomplete)) return true;
+  if (f.maxLength === 1) {
+    // A row of one-digit boxes, often unnamed.
+    const n = [...scopeOf(f).querySelectorAll<HTMLInputElement>("input")].filter((i) => i.maxLength === 1 && visible(i)).length;
+    return n >= 4 && n <= 8;
+  }
+  const label = `${f.name} ${f.id} ${f.placeholder} ${f.getAttribute("aria-label") ?? ""}`;
+  return CODE_HINT.test(label) && !NOT_CODE.test(label);
+};
+
+async function showCodeDrop(field: HTMLInputElement) {
+  const res = await send<{ items?: Item[] }>({ type: "matches" }).catch(() => null);
+  // Locked or no keys: say nothing, since most code fields are SMS or email codes.
+  const items = res?.items?.filter((i) => i.hasCode && !i.protected) ?? [];
+  if (!items.length || document.activeElement !== field) return hideDrop();
+  drop.replaceChildren();
+  for (const item of items) {
+    const row = el("button", "row");
+    row.append(el("b", "", "🔢 Fill 2FA code"), el("span", "", item.login || item.platform));
+    row.addEventListener("pointerdown", (e) => e.preventDefault()); // keep focus in the field
+    row.addEventListener("click", async () => {
+      hideDrop();
+      const r = await send<{ code: string }>({ type: "fillCode", id: item.id }).catch(() => null);
+      if (r) putCode(field, r.code);
+    });
+    drop.append(row);
+  }
+  placeDrop(field);
+}
+
+/** One box, or a row of one-digit boxes (a digit each). */
+function putCode(field: HTMLInputElement, code: string) {
+  if (field.maxLength !== 1) return setValue(field, code);
+  const boxes = [...scopeOf(field).querySelectorAll<HTMLInputElement>("input")].filter(
+    (i) => i.maxLength === 1 && visible(i) && !i.disabled,
+  );
+  const start = boxes.indexOf(field);
+  [...code].forEach((digit, n) => boxes[start + n] && setValue(boxes[start + n], digit));
 }
 
 async function showDrop(field: HTMLInputElement) {
@@ -394,6 +441,7 @@ function maybeShow(f: EventTarget | null) {
   }
   const itemKind = itemKindFor(f);
   if (itemKind) return void showItemDrop(f, itemKind);
+  if (isCodeField(f)) return void showCodeDrop(f);
   if (!ID_TYPES.includes(f.type)) return;
   // A username field: the one before a password field, or (two-step logins) one named like a login.
   const pw = passwordIn(scopeOf(f));

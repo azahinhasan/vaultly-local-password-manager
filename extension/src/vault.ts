@@ -5,6 +5,7 @@
 
 import type { PasswordChange } from "../../utils/password-history.ts";
 import type { AddressData, CardData, ItemKind } from "../../utils/vault-items.ts";
+import type { TotpConfig } from "../../utils/totp.ts";
 
 export interface Entry {
   id: string;
@@ -29,6 +30,8 @@ export interface Entry {
   deleteAfterWrong?: number;
   /** Earlier passwords, newest first (see password-history.ts). */
   history?: PasswordChange[];
+  /** 2FA key for this login's 6-digit codes (see totp.ts). */
+  totp?: TotpConfig;
   /** Set for cards, addresses and secure notes (password is then ""); unset for logins. */
   kind?: ItemKind;
   card?: CardData;

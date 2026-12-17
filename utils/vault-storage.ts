@@ -1,6 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { carryHistory, type PasswordChange } from "./password-history";
 import type { AddressData, CardData, ItemKind } from "./vault-items";
+import type { TotpConfig } from "./totp";
 import { gcm } from "@noble/ciphers/aes.js";
 import {
   bytesToHex,
@@ -38,6 +39,8 @@ export interface VaultEntry {
   noSync?: boolean;
   /** Earlier passwords, newest first (see password-history.ts). */
   history?: PasswordChange[];
+  /** 2FA key for this login's 6-digit codes (see totp.ts). */
+  totp?: TotpConfig;
   /** Set for cards, addresses and secure notes (password is then ""); unset for logins. */
   kind?: ItemKind;
   card?: CardData;

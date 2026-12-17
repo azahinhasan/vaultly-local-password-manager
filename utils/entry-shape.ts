@@ -3,6 +3,7 @@
 // device is checked with this before it's used.
 import { isValidHistory } from "./password-history.ts";
 import { isValidLimit } from "./self-destruct-policy.ts";
+import { isValidTotp } from "./totp.ts";
 import { isValidItemShape } from "./vault-items.ts";
 
 const optional = (v: unknown, type: string) => v === undefined || typeof v === type;
@@ -32,6 +33,7 @@ export function isValidEntryShape(value: unknown): boolean {
     optional(entry.website, "string") &&
     optional(entry.color, "string") &&
     (entry.history === undefined || isValidHistory(entry.history)) &&
+    (entry.totp === undefined || isValidTotp(entry.totp)) &&
     isValidItemShape(entry)
   );
 }

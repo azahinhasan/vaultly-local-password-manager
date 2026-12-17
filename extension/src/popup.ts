@@ -21,6 +21,7 @@ import {
   addressText,
   cardBrand,
   formatCardNumber,
+  ITEM_KINDS,
   itemSummary,
   KIND_LABELS,
   luhnValid,
@@ -30,6 +31,7 @@ import {
 } from "../../utils/vault-items.ts";
 import { changePasswordUrl, passwordHealth, passwordSince } from "../../utils/password-health.ts";
 import { countInRange, splitHash } from "../../utils/pwned-range.ts";
+import { groupCode, parseTotp, totpCode } from "../../utils/totp.ts";
 
 const app = document.getElementById("app")!;
 
@@ -152,6 +154,9 @@ const ICONS = {
     "M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24M1 1l22 22",
   shield: "M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z",
   lock: "M5 11h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2zM7 11V7a5 5 0 0 1 10 0v4",
+  key: "M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4",
+  wallet: "M3 5h18a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM1 10h22",
+  clock: "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM12 6v6l4 2",
 };
 
 function svgIcon(d: string) {
@@ -353,12 +358,50 @@ const unlockEntry = (e: Entry) =>
           ).ok,
       );
 
-// Which tab the list shows; kept while the popup is open.
-let listKind: ItemKind | "login" = "login";
+// Which section and tab the list shows; kept while the popup is open.
+type Section = "login" | "wallet" | "codes";
+let section: Section = "login";
+let walletKind: ItemKind = "card";
 const TAB_LABELS: Record<ItemKind | "login", string> = { login: "Logins", card: "Cards", address: "Addresses", note: "Notes" };
+
+/** Logins / Wallet (cards, addresses, notes) / Authenticator, plus the wallet's own tabs. */
+function sectionTabs(everything: Entry[]) {
+  const tab = (label: string, selected: boolean, onclick: () => void, icon?: string) => {
+    const b = h("button", { class: "tab", onclick }, icon ? svgIcon(icon) : "", label);
+    b.setAttribute("aria-selected", String(selected));
+    return b;
+  };
+  const go = (s: Section) => () => {
+    section = s;
+    void listView();
+  };
+  const count = (n: number) => (n ? ` ${n}` : "");
+  const logins = everything.filter((e) => !e.kind);
+  const main = h(
+    "div",
+    { class: "tabs" },
+    tab(`Logins${count(logins.length)}`, section === "login", go("login"), ICONS.key),
+    tab(`Wallet${count(everything.length - logins.length)}`, section === "wallet", go("wallet"), ICONS.wallet),
+    tab(`Authenticator${count(logins.filter((e) => e.totp).length)}`, section === "codes", go("codes"), ICONS.clock),
+  );
+  if (section !== "wallet") return [main];
+  const sub = h(
+    "div",
+    { class: "tabs subtabs" },
+    ...ITEM_KINDS.map((k) =>
+      tab(`${TAB_LABELS[k]}${count(everything.filter((e) => e.kind === k).length)}`, k === walletKind, () => {
+        walletKind = k;
+        void listView();
+      }),
+    ),
+  );
+  return [main, sub];
+}
 
 async function listView(message = "") {
   const { entries: everything } = await send<{ entries: Entry[] }>({ type: "list" });
+  if (section === "codes") return codesView(everything, message);
+  const listKind: ItemKind | "login" = section === "login" ? "login" : walletKind;
   const entries = everything.filter((e) => (e.kind ?? "login") === listKind);
   const tab = await activeTab();
   const url = tab?.url && /^https?:/.test(tab.url) ? tab.url : null;
@@ -407,21 +450,6 @@ async function listView(message = "") {
   };
   const open = async (e: Entry) =>
     (await unlockEntry(e)) ? (e.kind ? itemView(e, e.kind) : editView(e)) : listView();
-
-  const tabs = h(
-    "div",
-    { class: "tabs" },
-    ...(["login", "card", "address", "note"] as const).map((k) => {
-      const count = everything.filter((e) => (e.kind ?? "login") === k).length;
-      const b = h("button", { class: "tab", textContent: count ? `${TAB_LABELS[k]} ${count}` : TAB_LABELS[k] });
-      b.setAttribute("aria-selected", String(k === listKind));
-      b.onclick = () => {
-        listKind = k;
-        void listView();
-      };
-      return b;
-    }),
-  );
 
   const render = () => {
     const q = search.value.trim().toLowerCase();
@@ -509,30 +537,139 @@ async function listView(message = "") {
   render();
 
   show(
-    h(
-      "div",
-      { class: "top" },
-      h("h1", {}, "Vaultly"),
+    topBar(
       iconButton(ICONS.add, listKind === "login" ? "Add a login" : `Add ${KIND_LABELS[listKind].toLowerCase()}`, () =>
         listKind === "login" ? editView(null, url) : itemView(null, listKind),
       ),
       eye,
-      iconButton(ICONS.shield, "Password health", () => void healthView().catch(fail(status))),
-      iconButton(
-        ICONS.settings,
-        "Settings",
-        () => void settingsView().catch(fail(status)),
-      ),
-      iconButton(
-        ICONS.lock,
-        "Lock",
-        () => void send({ type: "lock" }).then(unlockView),
-      ),
+      status,
     ),
-    tabs,
+    ...sectionTabs(everything),
     search,
     status,
     list,
+  );
+}
+
+/** The list screens' header: name, the given buttons, then health/settings/lock. */
+function topBar(add: HTMLElement, eye: HTMLElement, status: HTMLElement) {
+  return h(
+    "div",
+    { class: "top" },
+    h("h1", {}, "Vaultly"),
+    add,
+    eye,
+    iconButton(ICONS.shield, "Password health", () => void healthView().catch(fail(status))),
+    iconButton(ICONS.settings, "Settings", () => void settingsView().catch(fail(status))),
+    iconButton(ICONS.lock, "Lock", () => void send({ type: "lock" }).then(unlockView)),
+  );
+}
+
+/**
+ * Authenticator: the current 2FA code of every login that has a key, updated
+ * every second. Protected logins show their code only after the PIN.
+ */
+async function codesView(everything: Entry[], message = "") {
+  const withCode = everything.filter((e) => !e.kind && e.totp).sort((a, b) => a.platform.localeCompare(b.platform));
+  const list = h("div", { class: "list" });
+  const status = h("p", { class: "hint", textContent: message });
+  const showDetails = !!(await chrome.storage.local.get("showDetails")).showDetails;
+  list.classList.toggle("blur", !showDetails);
+  const unlocked = new Set<string>(); // protected logins opened with their PIN while this screen is up
+
+  const rows = withCode.map((e) => {
+    const code = h("span", { class: "code mono" });
+    const left = h("span", { class: "left" });
+    const copy = h("button", { class: "mini", textContent: "Copy", title: "Copy the code" });
+    copy.onclick = async () => {
+      if (e.requirePin && !unlocked.has(e.id)) {
+        if (!(await unlockEntry(e))) return void listView();
+        unlocked.add(e.id);
+        // askSecret replaced the screen; come back with this login unlocked.
+        show(...screen);
+        tick();
+      }
+      await navigator.clipboard.writeText(totpCode(e.totp!).code);
+      status.textContent = `${e.platform} code copied`;
+    };
+    const row = h(
+      "div",
+      { class: "entry" },
+      h(
+        "button",
+        { class: "entry-main", onclick: async () => ((await unlockEntry(e)) ? editView(e) : listView()) },
+        h("b", {}, h("span", { class: "secret" }, e.platform)),
+        h("span", { class: e.requirePin ? "" : "secret" }, e.requirePin ? "🔒 Protected" : loginOf(e) || "No username"),
+      ),
+      h("div", { class: "code-box" }, code, left),
+      copy,
+    );
+    return { e, code, left, row };
+  });
+
+  const tick = () => {
+    if (!list.isConnected) return clearInterval(timer);
+    for (const r of rows) {
+      const { code, secondsLeft } = totpCode(r.e.totp!);
+      const hidden = r.e.requirePin && !unlocked.has(r.e.id);
+      r.code.textContent = hidden ? "••• •••" : groupCode(code);
+      r.code.classList.toggle("secret", !hidden);
+      r.left.textContent = `${secondsLeft}s`;
+      r.left.classList.toggle("soon", secondsLeft <= 5);
+    }
+  };
+  const timer = setInterval(tick, 1000);
+
+  list.replaceChildren(
+    ...rows.map((r) => r.row),
+    rows.length
+      ? ""
+      : h("p", { class: "hint" }, "No 2FA codes yet. Press + and pick a login, then paste the setup key the site gives you."),
+  );
+  const screen: (Node | string)[] = [
+    topBar(iconButton(ICONS.add, "Add a 2FA code to a login", () => pickLoginForCode(everything)), h("span"), status),
+    ...sectionTabs(everything),
+    status,
+    list,
+  ];
+  show(...screen);
+  tick();
+}
+
+/** + on the Authenticator tab: choose which login gets a 2FA key. */
+function pickLoginForCode(everything: Entry[]) {
+  const logins = everything.filter((e) => !e.kind && !e.totp).sort((a, b) => a.platform.localeCompare(b.platform));
+  const search = h("input", { type: "search", placeholder: `Search ${logins.length} logins` });
+  const list = h("div", { class: "list" });
+  const render = () => {
+    const q = search.value.trim().toLowerCase();
+    const shown = logins.filter((e) =>
+      (e.requirePin ? [e.platform] : [e.platform, loginOf(e), e.website]).some((v) => v?.toLowerCase().includes(q)),
+    );
+    list.replaceChildren(
+      ...shown.map((e) =>
+        h(
+          "div",
+          { class: "entry" },
+          h(
+            "button",
+            { class: "entry-main", onclick: async () => ((await unlockEntry(e)) ? editView(e, null, true) : listView()) },
+            h("b", {}, e.platform),
+            h("span", {}, e.requirePin ? "🔒 Protected" : loginOf(e) || "No username"),
+          ),
+        ),
+      ),
+      shown.length ? "" : h("p", { class: "hint" }, logins.length ? "No matches." : "Every login already has a 2FA code."),
+    );
+  };
+  search.oninput = render;
+  render();
+  show(
+    h("h1", {}, "Add a 2FA code"),
+    h("p", { class: "hint" }, "Which login is it for? Not saved yet? Add the login first."),
+    search,
+    list,
+    h("div", { class: "actions" }, h("button", { class: "btn", textContent: "Cancel", onclick: () => listView() })),
   );
 }
 
@@ -651,7 +788,7 @@ function itemView(entry: Entry | null, kind: ItemKind) {
   );
 }
 
-function editView(entry: Entry | null, url: string | null = null) {
+function editView(entry: Entry | null, url: string | null = null, focusCode = false) {
   const field = (
     label: string,
     input: HTMLInputElement | HTMLTextAreaElement,
@@ -750,10 +887,64 @@ function editView(entry: Entry | null, url: string | null = null) {
   selfDestruct.onchange = limit.oninput = refreshLimit;
   refreshLimit();
 
+  // ---- 2FA code ----
+  let totp = entry?.totp;
+  const totpKey = h("input", { autocomplete: "off", spellcheck: false, placeholder: "Paste the setup key or otpauth:// link" });
+  const codeNow = h("span", { class: "code mono" });
+  const codeLeft = h("span", { class: "left" });
+  const totpBox = h("div", { class: "sub flat" });
+  const renderTotp = () => {
+    if (!totp) {
+      totpBox.replaceChildren(
+        h("small", {}, "On the site, turn on two-factor login with an authenticator app and choose “can't scan?” to see the key."),
+      );
+      return;
+    }
+    totpKey.placeholder = "Paste a new key to replace it";
+    const config = totp;
+    const tick = () => {
+      const { code, secondsLeft } = totpCode(config);
+      codeNow.textContent = groupCode(code);
+      codeLeft.textContent = `${secondsLeft}s`;
+    };
+    tick();
+    // Stops once the screen is left or the key removed.
+    const timer = setInterval(() => (codeNow.isConnected && totp === config ? tick() : clearInterval(timer)), 1000);
+    totpBox.replaceChildren(
+      h(
+        "div",
+        { class: "entry" },
+        h("div", { class: "entry-main" }, h("span", {}, "Current code"), h("div", { class: "code-box" }, codeNow, codeLeft)),
+        h("button", {
+          class: "mini",
+          textContent: "Copy",
+          onclick: () => navigator.clipboard.writeText(totpCode(config).code).then(() => (err.textContent = ""), fail(err)),
+        }),
+        h("button", {
+          class: "mini danger-text",
+          textContent: "Remove",
+          onclick: async () => {
+            const ok = await ask("Remove this login's 2FA key? Turn 2FA off on the site first, or keep the key somewhere else, or you may get locked out.", { ok: "Remove", danger: true });
+            if (ok === null) return;
+            totp = undefined;
+            renderTotp();
+          },
+        }),
+      ),
+    );
+  };
+  renderTotp();
+
   const save = h("button", { class: "btn primary", textContent: "Save" });
   save.onclick = async () => {
     if (!platform.value.trim()) return void (err.textContent = "Enter a name.");
     if (!password.value) return void (err.textContent = "Enter a password.");
+    if (totpKey.value.trim()) {
+      const parsed = parseTotp(totpKey.value);
+      if (!parsed) return void (err.textContent = "That 2FA key doesn't look right. Copy the whole key, or the otpauth:// link.");
+      const { issuer: _issuer, account: _account, ...config } = parsed;
+      totp = config;
+    }
     const wrongLimit = Number(limit.value);
     if (selfDestruct.checked && !isValidLimit(wrongLimit)) {
       return void (err.textContent = `Enter how many wrong PINs before deleting (1 to ${MAX_WRONG_LIMIT}).`);
@@ -775,6 +966,7 @@ function editView(entry: Entry | null, url: string | null = null) {
       password: password.value,
       website: opt(website.value),
       notes: opt(notes.value),
+      ...(totp ? { totp } : {}),
       updatedAt: Date.now(),
       ...(sync.checked ? {} : { noSync: true }),
       ...(requirePin.checked
@@ -852,6 +1044,8 @@ function editView(entry: Entry | null, url: string | null = null) {
       h("div", { class: "pw" }, password, reveal, gen),
     ),
     historyBox,
+    field("2FA key (optional)", totpKey),
+    totpBox,
     field("Website", website),
     field("Notes", notes),
     option(
@@ -884,6 +1078,7 @@ function editView(entry: Entry | null, url: string | null = null) {
       del,
     ),
   );
+  if (focusCode) totpKey.focus();
 }
 
 /**

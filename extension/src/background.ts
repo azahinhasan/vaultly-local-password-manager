@@ -13,6 +13,7 @@ import { removeDuplicates } from "../../utils/sync-merge.ts";
 import { carryHistory } from "../../utils/password-history.ts";
 import { lookalikeOf, registrable } from "../../utils/phishing.ts";
 import { itemSummary } from "../../utils/vault-items.ts";
+import { totpCode } from "../../utils/totp.ts";
 import { buildRegistry, mainPinVictims, type Registry } from "../../utils/self-destruct-policy.ts";
 import { loginsFromBrowserCsv } from "./csv.ts";
 import { DEFAULT_LOCK, keepUntil, lockOption } from "./lock.ts";
@@ -64,6 +65,7 @@ const PAGE_ALLOWED = new Set([
   "trustSite",
   "itemsFor",
   "fillItem",
+  "fillCode",
 ]);
 
 type Sender = chrome.runtime.MessageSender;
@@ -575,8 +577,19 @@ async function handle(msg: Record<string, any>, sender: Sender): Promise<unknown
           platform: e.platform,
           login: e.requirePin ? "" : loginOf(e), // protected: nothing shown before the PIN
           protected: !!e.requirePin,
+          hasCode: !!e.totp,
         })),
       };
+    }
+
+    case "fillCode": {
+      // A 2FA code, never the key. Same checks as "fill": this site's own login, no PIN needed.
+      const entry = (await load(await needKey())).find((e) => e.id === msg.id);
+      if (!entry?.totp || !matchesTarget(entry, targetOf(pageUrl(sender)), PLATFORM_TARGETS)) {
+        throw new Error("No 2FA code for this site.");
+      }
+      if (entry.requirePin) throw new Error("This login needs its PIN.");
+      return { code: totpCode(entry.totp).code };
     }
 
     case "fill": {

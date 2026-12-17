@@ -2,6 +2,7 @@
 // extension (no React Native imports).
 import { sameLogin } from "./import-merge.ts";
 import { absorbHistory, type PasswordChange } from "./password-history.ts";
+import type { TotpConfig } from "./totp.ts";
 
 export interface SyncEntry {
   id: string;
@@ -18,6 +19,7 @@ export interface SyncEntry {
   customPin?: { salt: string; hash: string };
   deleteAfterWrong?: number;
   history?: PasswordChange[];
+  totp?: TotpConfig;
 }
 
 /** A deleted login, remembered so the deletion reaches the other device. */
@@ -26,7 +28,8 @@ export interface Tombstone {
   deletedAt: number;
 }
 
-const PROTECTION = ["requirePin", "customPin", "deleteAfterWrong"] as const;
+// Kept from the removed copy when the kept one lacks it. totp too: losing a 2FA key can lock you out.
+const PROTECTION = ["requirePin", "customPin", "deleteAfterWrong", "totp"] as const;
 const time = (e: SyncEntry) => e.updatedAt ?? 0;
 
 /** What may leave this device. */
