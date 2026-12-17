@@ -368,3 +368,32 @@ test("entry check rejects bad history from a file or the other device", () => {
   assert.equal(isValidEntryShape({ ...ok, history: "nope" }), false);
   assert.equal(isValidEntryShape({ ...ok, history: Array(HISTORY_LIMIT + 1).fill({ password: "o", changedAt: 1 }) }), false);
 });
+
+import { lookalikeOf, registrable, skeleton, toUnicodeHost } from "./phishing.ts";
+import { domainToASCII, domainToUnicode } from "node:url";
+
+test("phishing: decodes xn-- names like the browser does", () => {
+  for (const name of ["gооgle.com", "fаcebook.com", "bücher.de", "例え.jp"]) {
+    const ascii = domainToASCII(name);
+    assert.equal(toUnicodeHost(ascii), domainToUnicode(ascii));
+  }
+  assert.deepEqual(registrable("login.mail.example.co.uk"), { domain: "example.co.uk", name: "example" });
+  assert.equal(skeleton("Faceb00k"), "facebook");
+});
+
+test("phishing: flags fake sites, not the real ones", () => {
+  const known = ["facebook.com", "paypal.com", "github.com", "x.com", "amazon.co.uk"];
+  const fake = {
+    "faceb00k.com": "facebook.com",
+    [domainToASCII("gіthub.com")]: "github.com", // Cyrillic і
+    "facebok.com": "facebook.com",
+    "paypal-login.com": "paypal.com",
+    "secure-paypal-verify.net": "paypal.com",
+    "facebook.com.evil.net": "facebook.com",
+    "paypa1.com": "paypal.com",
+  };
+  for (const [host, real] of Object.entries(fake)) assert.equal(lookalikeOf(host, known), real, host);
+  for (const host of ["facebook.com", "m.facebook.com", "www.paypal.com", "amazon.co.uk", "example.com", "xbox.com", "githubassets.com", "notpaypal.org", "amazon.de", "facebook.net"]) {
+    assert.equal(lookalikeOf(host, known), null, host);
+  }
+});

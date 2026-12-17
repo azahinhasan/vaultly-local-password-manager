@@ -18,18 +18,19 @@ const host = document.createElement("vaultly-ui");
 const root = host.attachShadow({ mode: "closed" });
 const drop = el("div", "box drop");
 const bar = el("div", "box bar");
-drop.hidden = bar.hidden = true;
+const warn = el("div", "box bar warn");
+drop.hidden = bar.hidden = warn.hidden = true;
 root.append(
   el(
     "style",
     "",
     `:host { all: initial; }
   /* Light by default; dark when the system/browser theme is dark (not the site's own theme). */
-  .box { --surface: #fff; --text: #111; --sub: #555; --line: #111; --accent: #00E5A0; --on-accent: #111; --soft: #eee;
+  .box { --surface: #fff; --text: #111; --sub: #555; --line: #111; --accent: #00E5A0; --on-accent: #111; --soft: #eee; --error: #d93838;
     position: fixed; z-index: 2147483647; font: 14px system-ui, sans-serif; color: var(--text); color-scheme: light;
     background: var(--surface); border: 2px solid var(--line); border-radius: 10px; box-shadow: 4px 4px 0 var(--line); overflow: hidden; }
   @media (prefers-color-scheme: dark) {
-    .box { --surface: #272727; --text: #F3EEE4; --sub: #A39E94; --line: #F3EEE4; --on-accent: #00140D; --soft: #3a3a3a;
+    .box { --surface: #272727; --text: #F3EEE4; --sub: #A39E94; --line: #F3EEE4; --on-accent: #00140D; --soft: #3a3a3a; --error: #FF6B5E;
       color-scheme: dark; }
   }
   .row { display: block; width: 100%; padding: 6px 10px; border: 0; background: none; text-align: left;
@@ -49,6 +50,10 @@ root.append(
   .note { padding: 10px 12px; }
   .bar { top: 16px; right: 16px; width: 340px; padding: 14px; animation: slide-in .25s ease-out; }
   .bar.leaving { animation: slide-out .25s ease-in forwards; }
+  .warn { left: calc(50% - 190px); right: auto; width: 380px; border-color: var(--error); box-shadow: 4px 4px 0 var(--error); }
+  .warn .head p { font-weight: 600; }
+  .warn .head p b { display: block; color: var(--error); font-weight: 900; margin-bottom: 4px; }
+  .btn.danger { background: var(--error); border-color: var(--error); color: #fff; }
   .head { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 12px; }
   .head p { flex: 1; margin: 0; font-weight: 700; }
   .x { flex: none; width: 26px; height: 26px; margin: -4px -4px 0 0; border: 0; border-radius: 6px; background: none;
@@ -73,6 +78,7 @@ root.append(
   ),
   drop,
   bar,
+  warn,
 );
 const mount = () => host.isConnected || document.documentElement.append(host);
 
@@ -255,7 +261,10 @@ chrome.runtime.onMessage.addListener((msg, sender) => {
 
 function maybeShow(f: EventTarget | null) {
   if (!(f instanceof HTMLInputElement) || f === anchor) return;
-  if (isPassword(f)) return void showDrop(f);
+  if (isPassword(f)) {
+    void checkFakeSite();
+    return void showDrop(f);
+  }
   if (!ID_TYPES.includes(f.type)) return;
   // A username field: the one before a password field, or (two-step logins) one named like a login.
   const pw = passwordIn(scopeOf(f));
@@ -270,6 +279,51 @@ document.addEventListener("keydown", (e) => e.key === "Escape" && hideDrop(), tr
 addEventListener("scroll", () => anchor && placeDrop(anchor), true);
 addEventListener("resize", hideDrop);
 
+// ---- fake-site warning (once per page, only where a password can be typed) ----
+let fakeChecked = false;
+
+async function checkFakeSite() {
+  if (fakeChecked || window !== window.top) return;
+  fakeChecked = true;
+  const r = await send<{ lookalike?: string; site?: string }>({ type: "phishCheck" }).catch(() => null);
+  if (r?.lookalike) showWarning(r.site ?? location.hostname, r.lookalike, false);
+}
+
+/** Shown in full words: on a lookalike address, the address bar itself may not look wrong. */
+function showWarning(site: string, real: string, typed: boolean) {
+  const text = el("p", "");
+  text.append(
+    el("b", "", typed ? "You may have just given your password to a fake site" : "This may be a fake site"),
+    typed
+      ? `${site} only looks like ${real}. Change your ${real} password now, from the real site.`
+      : `You're on ${site}, which looks like ${real}. Check the address before you type a password. Vaultly won't fill your ${real} login here.`,
+  );
+  const x = el("button", "x", "×");
+  x.setAttribute("aria-label", "Close");
+  const go = el("button", typed ? "btn danger" : "btn primary", typed ? `Change it on ${real}` : `Go to ${real}`);
+  const trust = el("button", "btn quiet", "I trust this site");
+  const close = () => (warn.hidden = true);
+  x.onclick = close;
+  go.onclick = () => {
+    // The real site's standard change-password address (sites without it send you to their home page).
+    if (typed) window.open(`https://${real}/.well-known/change-password`, "_blank", "noopener");
+    else location.href = `https://${real}/`;
+  };
+  trust.onclick = () => {
+    send({ type: "trustSite" }).catch(() => {});
+    close();
+  };
+  const head = el("div", "head");
+  head.append(text, x);
+  const actions = el("div", "actions");
+  actions.append(go);
+  if (!typed) actions.append(trust);
+  warn.replaceChildren(head, actions);
+  warn.setAttribute("role", "alert");
+  mount();
+  warn.hidden = false;
+}
+
 // ---- offer to save after a login ----
 let lastOffered = "";
 
@@ -282,8 +336,11 @@ function capture(from: Element) {
   lastOffered = login + "\n" + pw.value;
   // If the page doesn't navigate (single-page apps), show the bar here; if it
   // does, the next page asks for the pending save on load.
-  send({ type: "offerSave", login, password: pw.value })
-    .then(() => setTimeout(showSaveBar, 1500))
+  send<{ lookalike?: string; phished?: boolean }>({ type: "offerSave", login, password: pw.value })
+    .then((r) => {
+      if (r?.lookalike) return void (r.phished && showWarning(location.hostname, r.lookalike, true));
+      setTimeout(showSaveBar, 1500);
+    })
     .catch(() => {});
 }
 
@@ -377,3 +434,4 @@ function checkmark() {
 }
 
 showSaveBar();
+if (passwordIn(document)) void checkFakeSite();

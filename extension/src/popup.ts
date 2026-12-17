@@ -818,6 +818,29 @@ async function settingsView() {
   };
   await renderNever();
 
+  // Lookalike sites the user said to trust; removing one brings the fake-site warning back.
+  const trustedBox = h("div", { class: "list" });
+  const renderTrusted = async () => {
+    const { sites } = await send<{ sites: string[] }>({ type: "listTrusted" });
+    trustedBox.replaceChildren(
+      ...sites.map((site) =>
+        h(
+          "div",
+          { class: "entry" },
+          h("span", { class: "site" }, site),
+          h("button", {
+            class: "mini",
+            textContent: "Warn again",
+            title: `Warn again when ${site} looks like another site`,
+            onclick: () => send({ type: "removeTrusted", site }).then(renderTrusted),
+          }),
+        ),
+      ),
+      sites.length ? "" : h("p", { class: "hint" }, 'None. Sites you pick "I trust this site" on show up here.'),
+    );
+  };
+  await renderTrusted();
+
   const curPw = h("input", {
     type: "password",
     placeholder: "Current master password",
@@ -977,6 +1000,13 @@ async function settingsView() {
       ),
       h("h3", {}, "Never offer to save on"),
       neverBox,
+      h("h3", {}, "Fake-site warning"),
+      h(
+        "p",
+        { class: "hint" },
+        "Vaultly warns when a site's address imitates a real one (faceb00k.com, paypal-login.com). Sites you said to trust:",
+      ),
+      trustedBox,
     ),
 
     group(

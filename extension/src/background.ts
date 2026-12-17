@@ -11,6 +11,7 @@ import {
 import { planImport } from "../../utils/import-merge.ts";
 import { removeDuplicates } from "../../utils/sync-merge.ts";
 import { carryHistory } from "../../utils/password-history.ts";
+import { lookalikeOf, registrable } from "../../utils/phishing.ts";
 import { buildRegistry, mainPinVictims, type Registry } from "../../utils/self-destruct-policy.ts";
 import { loginsFromBrowserCsv } from "./csv.ts";
 import { DEFAULT_LOCK, keepUntil, lockOption } from "./lock.ts";
@@ -58,6 +59,8 @@ const PAGE_ALLOWED = new Set([
   "confirmSave",
   "dismissSave",
   "neverSave",
+  "phishCheck",
+  "trustSite",
 ]);
 
 type Sender = chrome.runtime.MessageSender;
@@ -320,6 +323,22 @@ const pageUrl = (sender: Sender) => {
 };
 const pendingKey = (sender: Sender) => `pending_${sender.tab?.id}`;
 
+// ---- fake-site warning ----
+const KNOWN_DOMAINS = Object.values(PLATFORM_TARGETS).flatMap((t) => t.domains);
+const trustedSites = async () => ((await chrome.storage.local.get("trustedSites")).trustedSites ?? []) as string[];
+
+/**
+ * The real site this page imitates, or null. Compared with the built-in
+ * platforms and, only while unlocked, the user's saved sites (they're never
+ * stored unencrypted just for this). Sites the user said to trust are skipped.
+ */
+async function lookalikeFor(url: string, key: CryptoKey | null): Promise<string | null> {
+  const host = new URL(url).hostname;
+  if ((await trustedSites()).includes(registrable(host).domain)) return null;
+  const saved = key ? (await load(key)).flatMap((e) => (e.website ? [normalizeSite(e.website)] : [])) : [];
+  return lookalikeOf(host, [...KNOWN_DOMAINS, ...saved]);
+}
+
 async function getPending(sender: Sender): Promise<Pending | null> {
   const p = (await chrome.storage.session.get(pendingKey(sender)))[pendingKey(sender)] as Pending | undefined;
   return p && Date.now() - p.at < PENDING_MS ? p : null;
@@ -468,6 +487,13 @@ async function handle(msg: Record<string, any>, sender: Sender): Promise<unknown
       await setNeverList((await neverList()).filter((s) => s !== msg.site));
       return {};
 
+    case "listTrusted":
+      return { sites: await trustedSites() };
+
+    case "removeTrusted":
+      await chrome.storage.local.set({ trustedSites: (await trustedSites()).filter((s) => s !== msg.site) });
+      return {};
+
     case "syncInfo":
       return { ...(await syncInfo(await needKey())), autoSync: await autoSyncOn() };
 
@@ -578,8 +604,34 @@ async function handle(msg: Record<string, any>, sender: Sender): Promise<unknown
       return { opened };
     }
 
+    case "phishCheck": {
+      const url = pageUrl(sender);
+      const real = await lookalikeFor(url, await getKey(false)); // a check isn't "use": no idle reset
+      return real ? { lookalike: real, site: registrable(new URL(url).hostname).domain } : {};
+    }
+
+    case "trustSite": {
+      const site = registrable(new URL(pageUrl(sender)).hostname).domain;
+      const sites = await trustedSites();
+      if (!sites.includes(site)) await chrome.storage.local.set({ trustedSites: [...sites, site].sort() });
+      return {};
+    }
+
     case "offerSave": {
       const url = pageUrl(sender);
+      if (!msg.generated) {
+        // On a fake site: never offer to save, and warn if a real password was just typed.
+        const key = await getKey(false);
+        const real = await lookalikeFor(url, key);
+        if (real) {
+          const typedReal =
+            !!key &&
+            (await load(key)).some(
+              (e) => e.password === msg.password && matchesTarget(e, { webDomain: real, packageName: null }, PLATFORM_TARGETS),
+            );
+          return { lookalike: real, phished: typedReal };
+        }
+      }
       // A password Vaultly just generated is always offered: losing it would lock the user out.
       if (!msg.password || (!msg.generated && isNever(url, await neverList()))) return {};
       const key = await getKey();
