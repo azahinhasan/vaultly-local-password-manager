@@ -7,6 +7,8 @@ import {
 } from "@/components/Brutal";
 import { AppDialog, AppDialogOption } from "@/components/AppDialog";
 import { NeoBrutalCard } from "@/components/NeoBrutalCard";
+import { TotpCode } from "@/components/TotpCode";
+import { totpCode } from "@/utils/totp";
 import { BORDER_WIDTH, RADIUS } from "@/constants/theme";
 import { useAuth } from "@/context/AuthContext";
 import { usePlatforms } from "@/context/PlatformsContext";
@@ -29,6 +31,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   FlatList,
+  Pressable,
   ScrollView,
   StyleSheet,
   Text,
@@ -37,6 +40,14 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 
 const REVEAL_MS = 15_000;
+
+// Same grouping as the browser extension.
+type Section = "login" | "wallet" | "codes";
+const SECTIONS = [
+  { key: "login", label: "Logins", icon: "key-outline" },
+  { key: "wallet", label: "Wallet", icon: "wallet-outline" },
+  { key: "codes", label: "Authenticator", icon: "time-outline" },
+] as const;
 
 export default function VaultScreen() {
   const { vaultKey, lock, verifyCurrentPin } = useAuth();
@@ -60,6 +71,9 @@ export default function VaultScreen() {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<string | null>(null);
   const [kindFilter, setKindFilter] = useState<ItemKind | null>(null);
+  const [section, setSection] = useState<Section>("login");
+  // Add on the Authenticator tab: the next login tapped gets a 2FA key.
+  const [pickForCode, setPickForCode] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
 
   useFocusEffect(
@@ -107,10 +121,10 @@ export default function VaultScreen() {
     category && categories.includes(category) ? category : null;
   const visible = useMemo(() => {
     const pool = (entries ?? []).filter((e) =>
-      kindFilter ? e.kind === kindFilter : !activeCategory || isLogin(e),
+      section === "wallet" ? !!e.kind && (!kindFilter || e.kind === kindFilter) : isLogin(e) && (section === "login" || !!e.totp),
     );
-    return filterEntries(pool, query, activeCategory, platforms);
-  }, [entries, query, activeCategory, kindFilter, platforms]);
+    return filterEntries(pool, query, section === "login" ? activeCategory : null, platforms);
+  }, [entries, query, activeCategory, kindFilter, section, platforms]);
 
   // Opt-in breach check, one entry at a time. A failed lookup (offline) just
   // leaves that entry unmarked; results are cached per session in breach.ts.
@@ -235,14 +249,24 @@ export default function VaultScreen() {
       ]
     : [];
 
+  // Protected codes show after the PIN, for as long as a revealed password does.
+  const copyCode = async (entry: VaultEntry) => {
+    if (entry.requirePin && !revealed[entry.id]) return toggleReveal(entry);
+    await copySecret(totpCode(entry.totp!).code);
+    showSnackbar("2FA code copied · clears in 30 s");
+  };
+
   const openEntry = async (entry: VaultEntry) => {
     if (!(await unlockEntry(entry))) return;
+    if (pickForCode) {
+      setPickForCode(false);
+      return router.push({ pathname: "/entry/[id]", params: { id: entry.id, addCode: "1" } });
+    }
     if (entry.kind) router.push({ pathname: "/item/[id]", params: { id: entry.id } });
     else router.push({ pathname: "/entry/[id]", params: { id: entry.id } });
   };
 
   const addOptions: AppDialogOption[] = [
-    { label: "Login", onPress: () => router.push({ pathname: "/entry/[id]", params: { id: "new" } }) },
     ...(["card", "address", "note"] as const).map((k) => ({
       label: KIND_LABELS[k],
       onPress: () => router.push({ pathname: "/item/[id]", params: { id: "new", kind: k } }),
@@ -251,6 +275,17 @@ export default function VaultScreen() {
   const KIND_ICON = { card: "card-outline", address: "home-outline", note: "document-text-outline" } as const;
 
   const count = entries?.length ?? 0;
+  const sectionCount = (k: Section) =>
+    (entries ?? []).filter((e) => (k === "wallet" ? !!e.kind : isLogin(e) && (k === "login" || !!e.totp))).length;
+  const add = () => {
+    if (section === "login") router.push({ pathname: "/entry/[id]", params: { id: "new" } });
+    else if (section === "codes") {
+      setPickForCode(true);
+      setSection("login");
+      setCategory(null);
+    } else if (kindFilter) router.push({ pathname: "/item/[id]", params: { id: "new", kind: kindFilter } });
+    else setAddOpen(true);
+  };
 
   return (
     <SafeAreaView
@@ -291,44 +326,73 @@ export default function VaultScreen() {
         }
       />
 
-      <View>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.chips}
-        >
-          <BrutalChip
-            label="All"
-            selected={!activeCategory && !kindFilter}
-            onPress={() => {
-              setCategory(null);
-              setKindFilter(null);
-            }}
-          />
-          {(["card", "address", "note"] as const).map((k) => (
-            <BrutalChip
-              key={k}
-              label={k === "note" ? "Notes" : `${KIND_LABELS[k]}s`}
-              selected={kindFilter === k}
+      <View style={styles.sections} accessibilityRole="tablist">
+        {SECTIONS.map(({ key, label, icon }) => {
+          const selected = section === key;
+          const n = sectionCount(key);
+          return (
+            <Pressable
+              key={key}
               onPress={() => {
-                setKindFilter(kindFilter === k ? null : k);
-                setCategory(null);
+                setSection(key);
+                setPickForCode(false);
               }}
-            />
-          ))}
-          {categories.map((c) => (
+              accessibilityRole="tab"
+              accessibilityState={{ selected }}
+              accessibilityLabel={`${label}, ${n}`}
+              style={[
+                styles.sectionTab,
+                { borderColor: colors.border, backgroundColor: selected ? colors.accent : colors.surface },
+              ]}
+            >
+              <Ionicons name={icon} size={15} color={selected ? colors.accentText : colors.text} />
+              <Text style={[styles.sectionText, { color: selected ? colors.accentText : colors.text }]} numberOfLines={1}>
+                {label}
+              </Text>
+            </Pressable>
+          );
+        })}
+      </View>
+
+      {pickForCode && (
+        <View style={[styles.pickBanner, { borderColor: colors.accent, backgroundColor: colors.surface }]}>
+          <Text style={[styles.pickText, { color: colors.text }]}>Tap the login this 2FA code is for</Text>
+          <Pressable onPress={() => setPickForCode(false)} accessibilityRole="button" hitSlop={8}>
+            <Text style={[styles.pickText, { color: colors.error }]}>Cancel</Text>
+          </Pressable>
+        </View>
+      )}
+
+      {section !== "codes" && !pickForCode && (
+        <View>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.chips}
+          >
             <BrutalChip
-              key={c}
-              label={c}
-              selected={activeCategory === c}
+              label="All"
+              selected={section === "login" ? !activeCategory : !kindFilter}
               onPress={() => {
-                setCategory(c);
+                setCategory(null);
                 setKindFilter(null);
               }}
             />
-          ))}
-        </ScrollView>
-      </View>
+            {section === "wallet"
+              ? (["card", "address", "note"] as const).map((k) => (
+                  <BrutalChip
+                    key={k}
+                    label={k === "note" ? "Notes" : `${KIND_LABELS[k]}s`}
+                    selected={kindFilter === k}
+                    onPress={() => setKindFilter(kindFilter === k ? null : k)}
+                  />
+                ))
+              : categories.map((c) => (
+                  <BrutalChip key={c} label={c} selected={activeCategory === c} onPress={() => setCategory(c)} />
+                ))}
+          </ScrollView>
+        </View>
+      )}
 
       {error ? (
         <Text style={[styles.message, { color: colors.error }]}>{error}</Text>
@@ -340,7 +404,11 @@ export default function VaultScreen() {
             Nothing here yet
           </Text>
           <Text style={[styles.emptyBody, { color: colors.subtext }]}>
-            {kindFilter ? `Tap Add to save a ${KIND_LABELS[kindFilter].toLowerCase()}.` : "Add a login to see it in this list."}
+            {section === "codes"
+              ? "Tap Add, pick a login, then scan the QR code the site shows when you turn on two-factor login."
+              : section === "wallet"
+                ? `Tap Add to save a ${kindFilter ? KIND_LABELS[kindFilter].toLowerCase() : "card, address or note"}.`
+                : "Add a login to see it in this list."}
           </Text>
         </View>
       ) : (
@@ -351,6 +419,30 @@ export default function VaultScreen() {
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
           renderItem={({ item }) => {
+            if (section === "codes" && item.totp) {
+              const hidden = !!item.requirePin && !revealed[item.id];
+              return (
+                <NeoBrutalCard onPress={() => openEntry(item)}>
+                  <View style={styles.cardInner}>
+                    <Monogram name={item.platform} color={platforms.find((p) => p.name === item.platform)?.color} />
+                    <View style={styles.cardText}>
+                      <Text style={[styles.platform, { color: colors.text }]} numberOfLines={1}>
+                        {item.platform}
+                      </Text>
+                      <Text style={[styles.username, { color: colors.subtext }]} numberOfLines={1}>
+                        {hidden ? "Protected · PIN required" : item.username || item.email || item.phone || "No username"}
+                      </Text>
+                      <TotpCode config={item.totp} hidden={hidden} />
+                    </View>
+                    <BrutalIconButton
+                      icon={hidden ? "eye-outline" : "copy-outline"}
+                      label={hidden ? "Show 2FA code" : "Copy 2FA code"}
+                      onPress={() => copyCode(item)}
+                    />
+                  </View>
+                </NeoBrutalCard>
+              );
+            }
             if (item.kind) {
               const locked = !!item.requirePin;
               return (
@@ -456,8 +548,10 @@ export default function VaultScreen() {
           radius={16}
           offset={4}
           backgroundColor={colors.accent}
-          accessibilityLabel="Add a login, card, address or note"
-          onPress={() => setAddOpen(true)}
+          accessibilityLabel={
+            section === "codes" ? "Add a 2FA code to a login" : section === "wallet" ? "Add a card, address or note" : "Add a login"
+          }
+          onPress={add}
           style={styles.fabInner}
         >
           <Ionicons name="add" size={22} color={colors.accentText} />
@@ -519,6 +613,37 @@ const styles = StyleSheet.create({
   chips: {
     gap: 8,
     paddingRight: 16,
+  },
+  sections: {
+    flexDirection: "row",
+    gap: 8,
+  },
+  sectionTab: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 5,
+    paddingVertical: 9,
+    borderWidth: BORDER_WIDTH,
+    borderRadius: 10,
+  },
+  sectionText: {
+    fontSize: 13,
+    fontWeight: "800",
+    flexShrink: 1,
+  },
+  pickBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    padding: 12,
+    borderWidth: BORDER_WIDTH,
+    borderRadius: RADIUS,
+  },
+  pickText: {
+    fontSize: 14,
+    fontWeight: "800",
   },
   message: {
     marginTop: 24,

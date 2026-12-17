@@ -21,6 +21,9 @@ import { onCustomPinOk } from "@/utils/self-destruct";
 import { isValidLimit } from "@/utils/self-destruct-policy";
 import { copySecret } from "@/utils/clipboard";
 import type { PasswordChange } from "@/utils/password-history";
+import { TotpCode } from "@/components/TotpCode";
+import { TotpScanner } from "@/components/TotpScanner";
+import { parseTotp, totpCode, type TotpConfig } from "@/utils/totp";
 import {
   generatePassword,
   passwordStrength,
@@ -50,7 +53,8 @@ const AMBER = "#F29A1F";
 const YELLOW = "#C8B400";
 
 export default function EntryFormScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  // addCode: opened from the Authenticator tab to add this login's 2FA key.
+  const { id, addCode } = useLocalSearchParams<{ id: string; addCode?: string }>();
   const { vaultKey } = useAuth();
   const { platforms } = usePlatforms();
   const router = useRouter();
@@ -83,6 +87,11 @@ export default function EntryFormScreen() {
   const [showPassword, setShowPassword] = useState(false);
   const [history, setHistory] = useState<PasswordChange[]>([]);
   const [shownOld, setShownOld] = useState<number | null>(null);
+  const [totp, setTotp] = useState<TotpConfig | null>(null);
+  const [scannerOpen, setScannerOpen] = useState(false);
+  const [keyEntryOpen, setKeyEntryOpen] = useState(false);
+  const [totpKey, setTotpKey] = useState("");
+  const [totpError, setTotpError] = useState("");
   const [sheetOpen, setSheetOpen] = useState(false);
   const [showInvalid, setShowInvalid] = useState(false);
   const [error, setError] = useState("");
@@ -114,6 +123,8 @@ export default function EntryFormScreen() {
             setPassword(existing.password);
             setNotes(existing.notes ?? "");
             setHistory(existing.history ?? []);
+            setTotp(existing.totp ?? null);
+            if (addCode && !existing.totp) setScannerOpen(true);
             setSyncOn(!existing.noSync);
             setRequirePin(!!existing.requirePin);
             setCustomPin(existing.customPin ?? null);
@@ -127,7 +138,7 @@ export default function EntryFormScreen() {
         }
       })
       .catch(() => setError("Failed to load vault."));
-  }, [vaultKey, id, isNew]);
+  }, [vaultKey, id, isNew, addCode]);
 
   // Times the current password was seen in known breaches (null = unknown /
   // not checked). Debounced so a half-typed password isn't looked up.
@@ -254,6 +265,7 @@ export default function EntryFormScreen() {
             ...(trimmedWebsite ? { website: trimmedWebsite } : {}),
             password,
             ...(trimmedNotes ? { notes: trimmedNotes } : {}),
+            ...(totp ? { totp } : {}),
             ...(requirePin ? { requirePin: true } : {}),
             ...(requirePin && customPin ? { customPin } : {}),
             ...(wrongLimit ? { deleteAfterWrong: wrongLimit } : {}),
@@ -271,6 +283,7 @@ export default function EntryFormScreen() {
                 website: trimmedWebsite || undefined,
                 password,
                 notes: trimmedNotes || undefined,
+                totp: totp ?? undefined,
                 requirePin: requirePin || undefined,
                 customPin: requirePin ? (customPin ?? undefined) : undefined,
                 deleteAfterWrong: wrongLimit,
@@ -315,6 +328,35 @@ export default function EntryFormScreen() {
           },
         },
       ],
+    });
+
+  // A scanned or typed key is kept on screen and saved with Save, like the other fields.
+  const applyTotp = (parsed: NonNullable<ReturnType<typeof parseTotp>>) => {
+    const { issuer, account, ...config } = parsed;
+    setTotp(config);
+    setScannerOpen(false);
+    setKeyEntryOpen(false);
+    setTotpKey("");
+    setTotpError("");
+    // Fill blanks from the QR code's label, never overwrite what's there.
+    if (account && !email && !username) (account.includes("@") ? setEmail : setUsername)(account);
+    const known = issuer && platforms.find((p) => p.name.toLowerCase() === issuer.toLowerCase());
+    if (known && !platform) setPlatform(known.name);
+    showSnackbar("2FA key added · press Save to keep it");
+  };
+
+  const addTypedKey = () => {
+    const parsed = parseTotp(totpKey);
+    if (!parsed) return setTotpError("That key doesn't look right. Copy the whole key the site shows.");
+    applyTotp(parsed);
+  };
+
+  const removeTotp = () =>
+    setDialog({
+      title: "Remove the 2FA key?",
+      message:
+        "Turn two-factor login off on the site first, or keep the key in another authenticator app. Otherwise you may be locked out. It's removed when you press Save.",
+      options: [{ label: "Cancel" }, { label: "Remove", destructive: true, onPress: () => setTotp(null) }],
     });
 
   const handleDelete = async () => {
@@ -640,6 +682,71 @@ export default function EntryFormScreen() {
             </View>
           )}
 
+          <View
+            style={[
+              styles.protect,
+              { borderColor: colors.border, backgroundColor: colors.surface },
+            ]}
+          >
+            <View style={styles.protectRow}>
+              <Ionicons name="keypad-outline" size={20} color={colors.text} />
+              <View style={styles.protectText}>
+                <Text style={[styles.protectTitle, { color: colors.text }]}>2FA code</Text>
+                <Text style={[styles.protectSub, { color: colors.subtext }]}>
+                  {totp
+                    ? "The 6-digit code this site asks for after the password"
+                    : "On the site, turn on two-factor login with an authenticator app, then scan its QR code"}
+                </Text>
+              </View>
+            </View>
+            {totp ? (
+              <View style={[styles.protectRow, styles.protectPin]}>
+                <View style={styles.protectText}>
+                  <TotpCode config={totp} />
+                </View>
+                <Pressable
+                  onPress={async () => {
+                    await copySecret(totpCode(totp).code);
+                    showSnackbar("2FA code copied · clears in 30 s");
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel="Copy 2FA code"
+                  hitSlop={8}
+                >
+                  <Ionicons name="copy-outline" size={20} color={colors.text} />
+                </Pressable>
+                <Pressable onPress={removeTotp} accessibilityRole="button" accessibilityLabel="Remove 2FA key" hitSlop={8}>
+                  <Text style={[styles.historyClear, { color: colors.error }]}>Remove</Text>
+                </Pressable>
+              </View>
+            ) : (
+              <View style={styles.protectPin}>
+                <View style={styles.totpButtons}>
+                  <NeoBrutalButton label="Scan QR code" onPress={() => setScannerOpen(true)} />
+                  <NeoBrutalButton label="Enter key" variant="surface" onPress={() => setKeyEntryOpen((v) => !v)} />
+                </View>
+                {keyEntryOpen && (
+                  <View style={styles.totpKey}>
+                    <BrutalTextField
+                      value={totpKey}
+                      onChangeText={(v) => {
+                        setTotpKey(v);
+                        setTotpError("");
+                      }}
+                      placeholder="Setup key, e.g. JBSW Y3DP EHPK 3PXP"
+                      autoCapitalize="characters"
+                      autoCorrect={false}
+                      invalid={!!totpError}
+                      onSubmitEditing={addTypedKey}
+                    />
+                    {!!totpError && <Text style={[styles.protectSub, { color: colors.error }]}>{totpError}</Text>}
+                    <NeoBrutalButton label="Add key" onPress={addTypedKey} />
+                  </View>
+                )}
+              </View>
+            )}
+          </View>
+
           <View>
             {labelRow("Notes", "Optional")}
             <BrutalTextField
@@ -829,6 +936,8 @@ export default function EntryFormScreen() {
         onDismiss={closeDialog}
       />
 
+      <TotpScanner visible={scannerOpen} onScanned={applyTotp} onClose={() => setScannerOpen(false)} />
+
       {snackbar}
     </SafeAreaView>
   );
@@ -981,6 +1090,14 @@ const styles = StyleSheet.create({
   historyClear: {
     fontSize: 13,
     fontWeight: "800",
+  },
+  totpButtons: {
+    flexDirection: "row",
+    gap: 10,
+  },
+  totpKey: {
+    marginTop: 10,
+    gap: 8,
   },
   limitField: {
     marginTop: 6,
