@@ -15,12 +15,17 @@ import { useThemeColors } from "@/hooks/use-theme-colors";
 import { PIN_EVERY_OPTIONS } from "@/utils/pin-policy";
 import {
   exportVaultDecrypted,
-  exportVaultEncrypted,
+  isPinLockedExport,
+  parseBackupImport,
   parseDecryptedImport,
   parseEncryptedImport,
   pickJsonFileContent,
   type ParsedImport,
 } from "@/utils/vault-export";
+import { BackupCodePrompt, BackupCodeShow } from "@/components/BackupCodeDialogs";
+import { lastBackupAt, loadBackupCode, saveBackupCode, shareBackup } from "@/utils/backup";
+import { backupAge, formatBackupCode, isBackupFile, makeBackupCode, normalizeBackupCode } from "@/utils/recovery-kit";
+import * as Crypto from "expo-crypto";
 import { importSummary, planImport } from "@/utils/import-merge";
 import { forgetAllBrowsers } from "@/utils/browser-sync";
 import {
@@ -82,6 +87,15 @@ export default function SettingsScreen() {
   } | null>(null);
   const closeDialog = () => setDialog(null);
   const [isCheckingUpdate, setIsCheckingUpdate] = useState(false);
+  // Emergency kit: a code being shown to write down, and the code prompt (restore / use an existing code).
+  const [shownCode, setShownCode] = useState<{ code: string; isNew: boolean; backUpAfter: boolean } | null>(null);
+  const [codePrompt, setCodePrompt] = useState<{ restore: string | null } | null>(null);
+  const [codeError, setCodeError] = useState("");
+  const [lastBackup, setLastBackup] = useState<number | null>(null);
+  useEffect(() => {
+    lastBackupAt().then(setLastBackup);
+  }, []);
+
   const [pendingImportContent, setPendingImportContent] = useState<
     string | null
   >(null);
@@ -148,57 +162,87 @@ export default function SettingsScreen() {
     return <Redirect href="/" />;
   }
 
-  const runExport = async (isEncrypted: boolean) => {
+  const failDialog = (title: string) => (e: unknown) =>
+    setDialog({ title, message: e instanceof Error ? e.message : "Something went wrong.", options: [{ label: "OK" }] });
+
+  const backUpNow = async (code: string) => {
     try {
       const entries = await loadEncryptedVault(vaultKey);
       if (entries.length === 0) {
-        setDialog({
-          title: "Nothing to export",
-          message: "Your vault is empty.",
-          options: [{ label: "OK" }],
-        });
+        setDialog({ title: "Nothing to back up", message: "Your vault is empty.", options: [{ label: "OK" }] });
         return;
       }
-
-      if (isEncrypted) {
-        await exportVaultEncrypted(entries, vaultKey);
-      } else {
-        await exportVaultDecrypted(entries);
-      }
+      await shareBackup(entries, code);
+      setLastBackup(await lastBackupAt());
     } catch (e) {
-      setDialog({
-        title: "Export failed",
-        message: e instanceof Error ? e.message : "Something went wrong.",
-        options: [{ label: "OK" }],
-      });
+      failDialog("Backup failed")(e);
     }
   };
 
-  // The PIN is asked every single time, even right after a fingerprint unlock.
-  const confirmThenExport = async (isEncrypted: boolean) => {
-    const ok = await askPin({
-      title: "Enter your PIN to export",
-      message: isEncrypted
-        ? "Confirm it's you before exporting an encrypted backup."
-        : "Confirm it's you before exporting your passwords in plain text.",
-      verify: verifyCurrentPin,
-    });
-    if (ok) await runExport(isEncrypted);
+  // A new code is only kept once the user says it's written down.
+  const offerNewCode = (backUpAfter: boolean) =>
+    setShownCode({ code: makeBackupCode(Crypto.getRandomBytes), isNew: true, backUpAfter });
+
+  const keepNewCode = async () => {
+    if (!shownCode) return;
+    const { code, backUpAfter } = shownCode;
+    setShownCode(null);
+    try {
+      await saveBackupCode(code, vaultKey);
+      if (backUpAfter) await backUpNow(code);
+    } catch (e) {
+      failDialog("Couldn't save the code")(e);
+    }
   };
 
-  const handleExport = () => {
-    setDialog({
-      title: "Export Vault",
-      message:
-        "Decrypted exports are plain, readable JSON — anyone with the file can read your passwords.",
-      highlightNote:
-        "Encrypted exports stay protected, but you'll need to enter the PIN you used to export it when you import this file later — remember that PIN, since there's no way to recover it otherwise.",
-      options: [
-        { label: "Decrypted", onPress: () => confirmThenExport(false) },
-        { label: "Encrypted", onPress: () => confirmThenExport(true) },
-      ],
-    });
+  // The backup is locked with the code, so it needs no PIN; seeing or making a code does.
+  const handleBackup = async () => {
+    const code = await loadBackupCode(vaultKey);
+    if (code) return backUpNow(code);
+    const ok = await askPin({ title: "Enter your PIN", message: "First, Vaultly makes your backup code.", verify: verifyCurrentPin });
+    if (ok) offerNewCode(true);
   };
+
+  const handleBackupCode = async () => {
+    const ok = await askPin({ title: "Enter your PIN", message: "Confirm it's you to see your backup code.", verify: verifyCurrentPin });
+    if (!ok) return;
+    const code = await loadBackupCode(vaultKey);
+    if (code) setShownCode({ code, isNew: false, backUpAfter: false });
+    else offerNewCode(false);
+  };
+
+  const confirmReplaceCode = () =>
+    setDialog({
+      title: "Make a new backup code?",
+      message: "Backups you already made still need the old code. Vaultly will make a fresh backup with the new one.",
+      options: [{ label: "Cancel" }, { label: "Make a new code", onPress: () => offerNewCode(true) }],
+    });
+
+  const exportPlain = async () => {
+    const ok = await askPin({
+      title: "Enter your PIN to export",
+      message: "Confirm it's you before exporting your passwords in plain text.",
+      verify: verifyCurrentPin,
+    });
+    if (!ok) return;
+    try {
+      const entries = await loadEncryptedVault(vaultKey);
+      if (entries.length === 0) {
+        setDialog({ title: "Nothing to export", message: "Your vault is empty.", options: [{ label: "OK" }] });
+        return;
+      }
+      await exportVaultDecrypted(entries);
+    } catch (e) {
+      failDialog("Export failed")(e);
+    }
+  };
+
+  const handleExport = () =>
+    setDialog({
+      title: "Export as a plain file?",
+      message: "Anyone who gets this file can read every password in it. For a safe copy, use Back up vault instead.",
+      options: [{ label: "Cancel" }, { label: "Export plain file", destructive: true, onPress: exportPlain }],
+    });
 
   const finishImport = async ({ entries: imported, invalid }: ParsedImport) => {
     try {
@@ -267,40 +311,50 @@ export default function SettingsScreen() {
     }
   };
 
-  const runImport = async (isEncrypted: boolean) => {
+  // Works out the kind of file itself: a backup (code), an old PIN-locked export (PIN) or a plain file.
+  const handleImport = async () => {
     try {
       const content = await pickJsonFileContent();
-      if (content === null) {
+      if (content === null) return;
+      if (isBackupFile(content)) {
+        const code = await loadBackupCode(vaultKey);
+        // Made on this phone: its own code opens it, nothing to type.
+        const own = code ? (() => { try { return parseBackupImport(content, code); } catch { return null; } })() : null;
+        if (own) return await finishImport(own);
+        setCodeError("");
+        setCodePrompt({ restore: content });
         return;
       }
-
-      if (isEncrypted) {
-        // Encrypted exports are only decryptable with the PIN they were
-        // exported under — that may not be this installation's current PIN
-        // (e.g. after an uninstall/reinstall, which resets the local salt).
+      if (isPinLockedExport(content)) {
+        // Only decryptable with the PIN it was exported under, which may not be today's PIN.
         setPendingImportContent(content);
         return;
       }
-
       await finishImport(parseDecryptedImport(content));
     } catch (e) {
-      setDialog({
-        title: "Import failed",
-        message: e instanceof Error ? e.message : "Something went wrong.",
-        options: [{ label: "OK" }],
-      });
+      failDialog("Import failed")(e);
     }
   };
 
-  const handleImport = () => {
-    setDialog({
-      title: "Import Vault",
-      message: "What format is the JSON file you're importing?",
-      options: [
-        { label: "Decrypted", onPress: () => runImport(false) },
-        { label: "Encrypted", onPress: () => runImport(true) },
-      ],
-    });
+  const submitCode = async (typed: string) => {
+    if (!codePrompt) return;
+    try {
+      if (codePrompt.restore) {
+        const restored = parseBackupImport(codePrompt.restore, typed);
+        // A fresh phone takes the code it was restored with, so the same paper keeps working.
+        if (!(await loadBackupCode(vaultKey))) await saveBackupCode(restored.code, vaultKey);
+        setCodePrompt(null);
+        await finishImport(restored);
+      } else {
+        const code = normalizeBackupCode(typed);
+        if (!code) return setCodeError("A backup code is 24 letters and numbers, like ABCD-1234-…");
+        await saveBackupCode(formatBackupCode(code), vaultKey);
+        setCodePrompt(null);
+        setDialog({ title: "Backup code saved", message: "New backups from this phone use this code.", options: [{ label: "OK" }] });
+      }
+    } catch (e) {
+      setCodeError(e instanceof Error ? e.message : "Something went wrong.");
+    }
   };
 
   const handleImportPinSubmit = async (pin: string) => {
@@ -644,9 +698,17 @@ export default function SettingsScreen() {
           {row("list-outline", "Manage platforms", () =>
             router.push("/manage-platforms"),
           )}
-          {row("download-outline", "Import vault", handleImport)}
+          {row(
+            "cloud-upload-outline",
+            "Back up vault",
+            handleBackup,
+            undefined,
+            `Last backup: ${backupAge(lastBackup)} · locked with your backup code`,
+          )}
+          {row("key-outline", "Backup code", handleBackupCode, undefined, "See it again, or use the one from your browser")}
+          {row("download-outline", "Restore or import", handleImport, undefined, "From a backup, an older export or a plain file")}
           {row("copy-outline", "Remove duplicates", handleRemoveDuplicates)}
-          {row("share-outline", "Export vault", handleExport)}
+          {row("document-text-outline", "Export plain file", handleExport, undefined, "Readable by anyone. Not a safe backup")}
           {row("shield-checkmark-outline", "Password health", () => router.push("/health"))}
           {row(
             "refresh",
@@ -686,6 +748,57 @@ export default function SettingsScreen() {
         highlightNote={dialog?.highlightNote}
         options={dialog?.options ?? []}
         onDismiss={closeDialog}
+      />
+
+      <BackupCodeShow
+        code={shownCode?.code ?? null}
+        title={shownCode?.isNew ? "Write down your backup code" : "Your backup code"}
+        message={
+          shownCode?.isNew
+            ? "You'll need it to restore a backup on a new phone. Write it on paper and keep it somewhere safe, away from the backup file. Anyone with both can open your vault."
+            : "Every backup from this phone opens with this code."
+        }
+        actions={
+          shownCode?.isNew
+            ? [
+                { label: "I've written it down", onPress: keepNewCode },
+                { label: "Cancel", variant: "surface", onPress: () => setShownCode(null) },
+              ]
+            : [
+                { label: "Done", onPress: () => setShownCode(null) },
+                {
+                  label: "Use a code I already have",
+                  variant: "surface",
+                  onPress: () => {
+                    setShownCode(null);
+                    setCodeError("");
+                    setCodePrompt({ restore: null });
+                  },
+                },
+                {
+                  label: "Make a new code",
+                  variant: "surface",
+                  onPress: () => {
+                    setShownCode(null);
+                    confirmReplaceCode();
+                  },
+                },
+              ]
+        }
+      />
+
+      <BackupCodePrompt
+        visible={codePrompt !== null}
+        title={codePrompt?.restore ? "Enter your backup code" : "Use your existing code"}
+        message={
+          codePrompt?.restore
+            ? "The code you wrote down when this backup was made."
+            : "Type the backup code from your browser (or an older one), so one code opens backups from both."
+        }
+        submitLabel={codePrompt?.restore ? "Restore" : "Use this code"}
+        error={codeError}
+        onSubmit={submitCode}
+        onCancel={() => setCodePrompt(null)}
       />
 
       <PinPromptDialog

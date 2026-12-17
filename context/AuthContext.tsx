@@ -20,6 +20,7 @@ import {
   unlockWithBiometricKey,
 } from "../utils/biometric";
 import { loadEncryptedVault, saveEncryptedVault } from "../utils/vault-storage";
+import { rekeyBackupCode } from "../utils/backup";
 import { AppState } from "react-native";
 import {
   applyPendingDeletions,
@@ -263,6 +264,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const newKey = deriveVaultKey(newPin, newSalt);
 
       await saveEncryptedVault(currentVault, newKey);
+      await rekeyBackupCode(vaultKey, newKey); // the emergency kit's code is locked with the vault key too
       await SecureStore.setItemAsync("pinHash", newHash);
       await SecureStore.setItemAsync("pinSalt", newSalt);
       await SecureStore.deleteItemAsync("pinFailedAttempts");

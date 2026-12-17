@@ -568,3 +568,38 @@ test("2FA keys stay on their device unless switched on for sync", () => {
   assert.ok(isValidEntryShape({ platform: "a", password: "b", totp, totpSync: true }));
   assert.ok(!isValidEntryShape({ platform: "a", password: "b", totp, totpSync: "yes" }));
 });
+
+import { backupAge, backupDue, isBackupFile, makeBackupCode, normalizeBackupCode, openBackup, sealBackup } from "./recovery-kit.ts";
+
+test("emergency kit: backups open only with their code", () => {
+  const rnd = (n: number) => randomFillSync(new Uint8Array(n));
+  const code = makeBackupCode(rnd);
+  assert.match(code, /^[0-9A-HJKMNP-TV-Z]{4}(-[0-9A-HJKMNP-TV-Z]{4}){5}$/);
+  assert.notEqual(makeBackupCode(rnd), code);
+
+  const entries = [{ id: "1", platform: "GitHub", password: "pw", totp: { secret: "JBSWY3DPEHPK3PXP" } }];
+  const file = sealBackup(entries, code, rnd, 1000);
+  assert.ok(isBackupFile(file));
+  assert.ok(!file.includes("GitHub") && !file.includes("pw\"")); // nothing readable inside
+  assert.deepEqual(openBackup(file, code), { entries, createdAt: 1000 });
+  // Typed loosely: lower case, spaces, O for 0, I/L for 1.
+  const sloppy = code.toLowerCase().replace(/-/g, " ").replace(/0/g, "o").replace(/1/g, "l");
+  assert.deepEqual(openBackup(file, sloppy).entries, entries);
+
+  assert.throws(() => openBackup(file, makeBackupCode(rnd)), /doesn't open this backup/);
+  assert.throws(() => openBackup(file, "short"), /24 letters/);
+  const f = JSON.parse(file);
+  f.data = (f.data[0] === "0" ? "1" : "0") + f.data.slice(1); // tampered
+  assert.throws(() => openBackup(JSON.stringify(f), code), /doesn't open/);
+  assert.throws(() => openBackup("[]", code), /isn't a Vaultly backup/);
+  assert.equal(normalizeBackupCode("U".repeat(24)), null); // U isn't in the alphabet
+
+  const day = 86_400_000;
+  assert.equal(backupAge(null), "never");
+  assert.equal(backupAge(10 * day, 10 * day + 5), "today");
+  assert.equal(backupAge(0 + 1, 12 * day + 1), "12 days ago");
+  assert.ok(backupDue(null, 3));
+  assert.ok(!backupDue(null, 0));
+  assert.ok(!backupDue(10 * day, 3, 20 * day));
+  assert.ok(backupDue(10 * day, 3, 41 * day));
+});

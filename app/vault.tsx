@@ -9,6 +9,9 @@ import { AppDialog, AppDialogOption } from "@/components/AppDialog";
 import { NeoBrutalCard } from "@/components/NeoBrutalCard";
 import { TotpCode } from "@/components/TotpCode";
 import { totpCode } from "@/utils/totp";
+import { lastBackupAt } from "@/utils/backup";
+import { backupAge, backupDue } from "@/utils/recovery-kit";
+import AsyncStorage from "@react-native-async-storage/async-storage";
 import { BORDER_WIDTH, RADIUS } from "@/constants/theme";
 import { useAuth } from "@/context/AuthContext";
 import { usePlatforms } from "@/context/PlatformsContext";
@@ -75,6 +78,8 @@ export default function VaultScreen() {
   // Add on the Authenticator tab: the next login tapped gets a 2FA key.
   const [pickForCode, setPickForCode] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
+  // Backup reminder: shown when it's been over 30 days; "Later" hides it for a week.
+  const [backup, setBackup] = useState<{ last: number | null; snoozedUntil: number }>({ last: null, snoozedUntil: Infinity });
 
   useFocusEffect(
     useCallback(() => {
@@ -85,6 +90,9 @@ export default function VaultScreen() {
       loadEncryptedVault(vaultKey)
         .then(setEntries)
         .catch(() => setError("Failed to decrypt vault."));
+      Promise.all([lastBackupAt(), AsyncStorage.getItem("backupReminderSnoozedUntil")]).then(([last, until]) =>
+        setBackup({ last, snoozedUntil: Number(until) || 0 }),
+      );
 
       // Leaving the screen hides every revealed password again.
       return () => {
@@ -353,6 +361,28 @@ export default function VaultScreen() {
           );
         })}
       </View>
+
+      {backupDue(backup.last, count) && Date.now() > backup.snoozedUntil && (
+        <View style={[styles.pickBanner, { borderColor: colors.accent, backgroundColor: colors.surface }]}>
+          <Pressable onPress={() => router.push("/settings")} accessibilityRole="button" style={styles.cardText}>
+            <Text style={[styles.pickText, { color: colors.text }]}>Back up your vault</Text>
+            <Text style={[styles.username, { color: colors.subtext }]}>
+              Last backup: {backupAge(backup.last)}. Without one, a lost phone means a lost vault.
+            </Text>
+          </Pressable>
+          <Pressable
+            onPress={() => {
+              const until = Date.now() + 7 * 86_400_000;
+              AsyncStorage.setItem("backupReminderSnoozedUntil", String(until));
+              setBackup((b) => ({ ...b, snoozedUntil: until }));
+            }}
+            accessibilityRole="button"
+            hitSlop={8}
+          >
+            <Text style={[styles.pickText, { color: colors.subtext }]}>Later</Text>
+          </Pressable>
+        </View>
+      )}
 
       {pickForCode && (
         <View style={[styles.pickBanner, { borderColor: colors.accent, backgroundColor: colors.surface }]}>

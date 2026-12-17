@@ -32,6 +32,7 @@ import {
 import { changePasswordUrl, passwordHealth, passwordSince } from "../../utils/password-health.ts";
 import { countInRange, splitHash } from "../../utils/pwned-range.ts";
 import { groupCode, parseTotp, totpCode } from "../../utils/totp.ts";
+import { backupAge } from "../../utils/recovery-kit.ts";
 
 const app = document.getElementById("app")!;
 
@@ -1099,6 +1100,136 @@ function editView(entry: Entry | null, url: string | null = null, focusCode = fa
   if (focusCode) totpKey.focus();
 }
 
+// ---- emergency kit ----
+
+/** Shows a backup code to write down. No copy button on purpose: it belongs on paper. */
+function backupCodeView(code: string, isNew: boolean, onDone: () => void) {
+  const actions: HTMLElement[] = isNew
+    ? [
+        h("button", { class: "btn primary", textContent: "I've written it down", onclick: onDone }),
+        h("button", { class: "btn", textContent: "Cancel", onclick: () => void settingsView() }),
+      ]
+    : [
+        h("button", { class: "btn primary", textContent: "Done", onclick: onDone }),
+        h("button", { class: "btn", textContent: "Use a code I already have", onclick: () => void useExistingCode() }),
+        h("button", {
+          class: "btn",
+          textContent: "Make a new code",
+          onclick: async () => {
+            const ok = await ask("Make a new backup code? Backups you already made still need the old code, so make a fresh backup straight after.", { ok: "Make a new code" });
+            if (ok !== null) void startNewCode(true);
+          },
+        }),
+      ];
+  show(
+    h("h1", {}, isNew ? "Write down your backup code" : "Your backup code"),
+    h("p", { class: "backup-code mono" }, code.split("-").join("  ")),
+    h(
+      "p",
+      { class: "hint" },
+      isNew
+        ? "You need it to restore a backup on a new computer or phone. Write it on paper and keep it away from the backup file: anyone with both can open your vault."
+        : "Every backup from this browser opens with this code.",
+    ),
+    h("div", { class: "actions" }, ...actions),
+  );
+}
+
+/** Asks the master password, makes a code, and keeps it once it's written down. */
+async function startNewCode(backUpAfter: boolean) {
+  let code = "";
+  const ok = await askSecret("Confirm it's you", false, async (password) => {
+    code = (await send<{ code: string }>({ type: "newBackupCode", password })).code;
+    return true;
+  }).catch(() => false);
+  if (!ok) return void settingsView();
+  backupCodeView(code, true, async () => {
+    await send({ type: "saveBackupCode", code });
+    if (backUpAfter) await downloadBackup().catch(() => {});
+    void settingsView("Backup code saved.");
+  });
+}
+
+async function useExistingCode() {
+  const code = await ask("Type the backup code from your phone (or an older one), so one code opens backups from both.", { ok: "Use this code", value: "" });
+  if (code === null) return void settingsView();
+  await send({ type: "saveBackupCode", code }).then(
+    () => settingsView("Backup code saved. New backups use it."),
+    (e) => settingsView(e instanceof Error ? e.message : String(e)),
+  );
+}
+
+async function downloadBackup() {
+  const { file } = await send<{ file: string }>({ type: "makeBackup" });
+  const a = h("a", {
+    href: URL.createObjectURL(new Blob([file], { type: "application/json" })),
+    download: `vaultly-backup-${new Date().toISOString().slice(0, 10)}.json`,
+  });
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 10_000);
+}
+
+/** The Backup card in Settings. */
+async function backupGroup(message: string) {
+  const info = await send<{ hasCode: boolean; lastBackupAt: number | null }>({ type: "backupInfo" });
+  const msg = h("p", { class: "hint", textContent: message });
+  const backUp = h("button", { class: "btn primary", textContent: "Back up now" });
+  backUp.onclick = () =>
+    info.hasCode
+      ? void downloadBackup().then(() => settingsView("Backup saved to your downloads. Keep it somewhere safe, like a USB stick or your cloud drive."), fail(msg))
+      : void startNewCode(true);
+  const showCode = h("button", {
+    class: "btn",
+    textContent: info.hasCode ? "Show backup code" : "Use a code I already have",
+    onclick: async () => {
+      if (!info.hasCode) return void useExistingCode();
+      let code: string | null = null;
+      const ok = await askSecret("Confirm it's you", false, async (password) => {
+        code = (await send<{ code: string | null }>({ type: "showBackupCode", password })).code;
+        return true;
+      }).catch(() => false);
+      if (ok && code) backupCodeView(code, false, () => void settingsView());
+      else void settingsView();
+    },
+  });
+
+  const file = h("input", { type: "file", accept: ".json,application/json" });
+  file.onchange = async () => {
+    const f = file.files?.[0];
+    if (!f) return;
+    const text = await f.text();
+    msg.textContent = "Restoring…";
+    type Result = { needCode?: boolean; added?: number; duplicates?: number; invalid?: number };
+    try {
+      let r = await send<Result>({ type: "restoreBackup", file: text });
+      if (r.needCode) {
+        const code = await ask("Enter the backup code you wrote down when this backup was made.", { ok: "Restore", value: "" });
+        if (code === null) return void (msg.textContent = "");
+        r = await send<Result>({ type: "restoreBackup", file: text, code });
+      }
+      void settingsView(importSummary(r.added ?? 0, r.duplicates ?? 0, r.invalid ?? 0));
+    } catch (e) {
+      fail(msg)(e);
+    } finally {
+      file.value = "";
+    }
+  };
+
+  return group(
+    "Backup",
+    `Last backup: ${backupAge(info.lastBackupAt)}`,
+    h(
+      "p",
+      { class: "hint" },
+      "A backup file locked with your backup code. Keep the file anywhere (USB stick, cloud drive) and the code on paper. It restores here or on the phone.",
+    ),
+    h("div", { class: "actions" }, backUp, showCode),
+    h("h3", {}, "Restore from a backup"),
+    file,
+    msg,
+  );
+}
+
 /**
  * A collapsible Settings card. They share a name, so opening one closes the
  * others (Chrome 120+); older browsers just let several stay open.
@@ -1209,7 +1340,7 @@ async function healthView() {
   );
 }
 
-async function settingsView() {
+async function settingsView(backupMessage = "") {
   const status = h("p", { class: "hint" });
 
   // Turning off the browser's own "Save password?" so Vaultly is the one asking.
@@ -1395,6 +1526,8 @@ async function settingsView() {
     wipe,
   );
   danger.classList.add("danger-zone");
+  const backup = await backupGroup(backupMessage);
+  if (backupMessage) backup.open = true; // coming back from a backup step: show its result
 
   show(
     h(
@@ -1492,6 +1625,8 @@ async function settingsView() {
       ),
       trustedBox,
     ),
+
+    backup,
 
     group(
       "Import & clean up",

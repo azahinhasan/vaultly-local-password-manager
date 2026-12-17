@@ -174,3 +174,7 @@ details.danger-zone > summary > span { color: var(--error); }
 .entry-main .code-box { margin-top: 2px; }
 .tab[aria-selected="true"] { background: var(--accent); color: var(--on-accent); }
 .tab:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* Emergency kit */
+.backup-code { margin: 4px 0; padding: 12px 8px; border: 2px dashed var(--text); border-radius: 10px; text-align: center;
+  font-size: 17px; font-weight: 800; letter-spacing: 1px; line-height: 1.6; user-select: none; }

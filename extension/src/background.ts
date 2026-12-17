@@ -14,6 +14,8 @@ import { carryHistory } from "../../utils/password-history.ts";
 import { lookalikeOf, registrable } from "../../utils/phishing.ts";
 import { itemSummary } from "../../utils/vault-items.ts";
 import { totpCode } from "../../utils/totp.ts";
+import { formatBackupCode, makeBackupCode, normalizeBackupCode, openBackup, sealBackup } from "../../utils/recovery-kit.ts";
+import { isValidEntryShape } from "../../utils/entry-shape.ts";
 import { buildRegistry, mainPinVictims, type Registry } from "../../utils/self-destruct-policy.ts";
 import { loginsFromBrowserCsv } from "./csv.ts";
 import { DEFAULT_LOCK, keepUntil, lockOption } from "./lock.ts";
@@ -263,6 +265,18 @@ async function deleteIds(key: CryptoKey, ids: string[]) {
  * PIN). Wrong: counts toward every login's "delete after wrong PINs" limit —
  * deleted now if the vault is open, otherwise at the next unlock. Silent, like the app.
  */
+// ---- emergency kit (recovery-kit.ts): the backup code is kept sealed with the vault key ----
+async function loadBackupCode(key: CryptoKey): Promise<string | null> {
+  const { backupCode } = await chrome.storage.local.get<{ backupCode?: StoredVault }>("backupCode");
+  return backupCode ? openVault<string>(backupCode, key).catch(() => null) : null;
+}
+
+async function saveBackupCode(key: CryptoKey, code: string) {
+  await chrome.storage.local.set({ backupCode: await sealVault(code, key, "") });
+}
+
+const randomBytes = (n: number) => crypto.getRandomValues(new Uint8Array(n));
+
 async function checkMaster(password: string, openKey: CryptoKey | null): Promise<CryptoKey | null> {
   const g = await guard();
   checkWait(g);
@@ -439,8 +453,13 @@ async function handle(msg: Record<string, any>, sender: Sender): Promise<unknown
       const { key, stored: fresh } = await createVault(next); // new salt, new key
       const syncConfig = await resealConfig(old, key); // also waits for a running sync
       const vault = await sealVault(await load(old), key, fresh.salt);
-      // One write, so the logins and pairing never end up under different passwords.
-      await chrome.storage.local.set<Record<string, unknown>>(syncConfig ? { vault, syncConfig } : { vault });
+      const code = await loadBackupCode(old);
+      // One write, so the logins, pairing and backup code never end up under different passwords.
+      await chrome.storage.local.set<Record<string, unknown>>({
+        vault,
+        ...(syncConfig ? { syncConfig } : {}),
+        ...(code ? { backupCode: await sealVault(code, key, "") } : {}),
+      });
       await startSession(key); // also replaces a key kept for "1 day…never"
       return {};
     }
@@ -451,6 +470,67 @@ async function handle(msg: Record<string, any>, sender: Sender): Promise<unknown
       await save(key, [], { localOnly: true });
       await unpair(); // or the phone would send everything back on the next sync
       return {};
+    }
+
+    case "backupInfo": {
+      const key = await needKey();
+      const { lastBackupAt } = await chrome.storage.local.get<{ lastBackupAt?: number }>("lastBackupAt");
+      return { hasCode: !!(await loadBackupCode(key)), lastBackupAt: lastBackupAt ?? null };
+    }
+
+    // Seeing or making a code needs the master password, as the phone asks for its PIN.
+    case "showBackupCode": {
+      const key = await checkMaster(String(msg.password), await needKey());
+      if (!key) throw new Error("Wrong master password.");
+      return { code: await loadBackupCode(key) };
+    }
+
+    case "newBackupCode": {
+      const key = await checkMaster(String(msg.password), await needKey());
+      if (!key) throw new Error("Wrong master password.");
+      return { code: makeBackupCode(randomBytes) }; // kept only once the user has written it down
+    }
+
+    case "saveBackupCode": {
+      const code = normalizeBackupCode(String(msg.code));
+      if (!code) throw new Error("A backup code is 24 letters and numbers, like ABCD-1234-…");
+      await saveBackupCode(await needKey(), formatBackupCode(code));
+      return {};
+    }
+
+    case "makeBackup": {
+      const key = await needKey();
+      const code = await loadBackupCode(key);
+      if (!code) throw new Error("Make a backup code first.");
+      const entries = await load(key);
+      if (!entries.length) throw new Error("Your vault is empty.");
+      await chrome.storage.local.set({ lastBackupAt: Date.now() });
+      return { file: sealBackup(entries, code, randomBytes) };
+    }
+
+    // Opens with the typed code, else this browser's own. Restored items get new ids, so a
+    // deletion remembered for sync can't remove them, and items already here are skipped.
+    case "restoreBackup": {
+      const key = await needKey();
+      const typed = msg.code ? String(msg.code) : null;
+      const code = typed ?? (await loadBackupCode(key));
+      if (!code) return { needCode: true };
+      let opened;
+      try {
+        opened = openBackup(String(msg.file), code);
+      } catch (e) {
+        if (!typed && /doesn't open/.test(String(e))) return { needCode: true };
+        throw e;
+      }
+      const valid = opened.entries.filter(isValidEntryShape) as Entry[];
+      const now = Date.now();
+      const incoming = valid.map((e) => ({ ...e, id: crypto.randomUUID(), updatedAt: e.updatedAt ?? now }));
+      const entries = await load(key);
+      const { toAdd, duplicates } = planImport(entries, incoming);
+      if (toAdd.length) await save(key, [...entries, ...toAdd]);
+      // A new browser takes the code it was restored with, so the same paper keeps working.
+      if (typed && !(await loadBackupCode(key))) await saveBackupCode(key, formatBackupCode(normalizeBackupCode(typed)!));
+      return { added: toAdd.length, duplicates, invalid: opened.entries.length - valid.length };
     }
 
     case "removeDuplicates": {

@@ -1,10 +1,10 @@
 import { isValidEntryShape as isValidEntry } from "./entry-shape";
 import * as Crypto from "expo-crypto";
 import { File, Paths } from "expo-file-system";
-import * as SecureStore from "expo-secure-store";
 import * as Sharing from "expo-sharing";
 import { deriveVaultKey } from "./pin-utils";
-import { decryptVault, encryptVault, VaultEntry } from "./vault-storage";
+import { formatBackupCode, normalizeBackupCode, openBackup } from "./recovery-kit";
+import { decryptVault, VaultEntry } from "./vault-storage";
 
 interface EncryptedVaultFile {
   ciphertext: string;
@@ -40,28 +40,6 @@ export async function exportVaultDecrypted(
   );
   file.create({ overwrite: true });
   file.write(JSON.stringify(entries, null, 2));
-  await shareAndCleanup(file);
-}
-
-export async function exportVaultEncrypted(
-  entries: VaultEntry[],
-  key: Uint8Array,
-): Promise<void> {
-  // The salt isn't secret (that's the point of a salt) — embedding it lets
-  // this file be decrypted with just the PIN later, even after a reinstall
-  // regenerates a new salt for the current installation.
-  const salt = await SecureStore.getItemAsync("pinSalt");
-  if (!salt) {
-    throw new Error("PIN salt not found — set up a PIN first.");
-  }
-
-  const encrypted = await encryptVault(entries, key);
-  const file = new File(
-    Paths.cache,
-    `vault-export-encrypted-${Date.now()}.json`,
-  );
-  file.create({ overwrite: true });
-  file.write(JSON.stringify({ ...encrypted, salt }, null, 2));
   await shareAndCleanup(file);
 }
 
@@ -148,4 +126,20 @@ export async function parseEncryptedImport(
   }
 
   return readEntries(decrypted, "Decrypted content doesn't look like a valid vault.");
+}
+
+/** An emergency-kit backup (recovery-kit.ts), opened with its backup code. */
+export function parseBackupImport(content: string, code: string): ParsedImport & { code: string } {
+  const { entries } = openBackup(content, code);
+  return { ...readEntries(entries, "That backup is damaged."), code: formatBackupCode(normalizeBackupCode(code)!) };
+}
+
+/** Old PIN-locked exports (before the emergency kit). */
+export function isPinLockedExport(content: string): boolean {
+  try {
+    const f = JSON.parse(content);
+    return typeof f?.ciphertext === "string" && typeof f.salt === "string";
+  } catch {
+    return false;
+  }
 }
