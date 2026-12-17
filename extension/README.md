@@ -1,6 +1,21 @@
 # Vaultly browser extension
 
-Chrome / Brave / Edge (Manifest V3). Saves logins encrypted in the browser, fills them on login pages, and offers to save new ones.
+For Chrome, Brave and Edge (Manifest V3). It keeps your vault encrypted in the browser and syncs it with the Vaultly app over your Wi-Fi.
+
+## Features
+
+- **Logins / Wallet / Authenticator:** logins; cards, addresses and secure notes; live 2FA codes.
+- **Autofill:** a dropdown on login, checkout and 2FA fields. Cards are filled only on https pages, and only into visible fields.
+- **Saving:** offers to save new logins. You can keep a never-save list for sites you don't want saved.
+- **Strong password on sign-up:** fills the password and confirm fields with a random 20-character password.
+- **Fake-site warning:** warns about lookalike sites, and never fills or saves logins on them.
+- **Password health:** weak, reused, old and breached passwords.
+- **Per-login PIN:** protected logins and self-destruct, the same as in the app.
+- **Lock Vaultly:** choose when it locks, from "when the popup closes" to "never".
+- **Blur:** site names and usernames stay blurred until you hover over them.
+- **Backup:** a backup file locked with your backup code, which restores here or on the phone.
+- **Import:** import your browser's saved passwords from a CSV file, with duplicates skipped.
+- **Phone sync:** pair with the app once, then sync automatically or by hand.
 
 ## Build and load
 
@@ -10,14 +25,11 @@ npm run build:extension   # type-checks, then bundles to extension/dist/
 
 1. Open `chrome://extensions` (or `brave://extensions`) and turn on **Developer mode**.
 2. Click **Load unpacked** and pick this `extension/` folder.
-3. After changing code: run the build again, then press the reload icon on the Vaultly card.
+3. After changing code, run the build again, then press the reload icon on the Vaultly card.
 
-## How it keeps logins safe
+## How it keeps data safe
 
-- Everything is stored in `chrome.storage.local` as one AES-GCM ciphertext. The key comes from your master password (PBKDF2-SHA256, 600,000 rounds).
-- While unlocked, the key sits in `chrome.storage.session`: memory only, cleared when the browser closes, not readable by web pages. It auto-locks after 15 minutes without use.
-- Web pages can only ask for logins that match their own site, and get a password only when you click a login in the dropdown.
-
-## Sync
-
-Not built yet. Each login has `updatedAt` and a **Sync with my phone** switch (`noSync`), ready for syncing over the same Wi-Fi with the app.
+- **Storage:** everything is stored in `chrome.storage.local` as one AES-GCM ciphertext. The key comes from your master password (PBKDF2-SHA256, 600,000 rounds).
+- **While unlocked:** the key is kept in `chrome.storage.session`, which is in memory only and can't be read by web pages. With the longer lock options it is also kept on disk, and Vaultly warns you when you pick one.
+- **What web pages get:** pages only receive data for their own site, and only when you click an item in the dropdown. The background re-checks every request.
+- **Sync:** sync is end-to-end encrypted with a key set up when you pair, and stays on your local network. Logins marked "stays here" never sync, and 2FA keys sync only when switched on in the app.

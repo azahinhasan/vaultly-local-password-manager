@@ -2,32 +2,54 @@
 
 **Your passwords, kept only where they belong — on your device.**
 
-A free, fully offline password manager for Android. No account to create, no server to trust, no subscription. Your vault lives on your phone, and nowhere else.
+A free, offline password manager for Android, with a browser extension for Chrome, Brave and Edge. No account, no cloud server, no subscription. Your vault lives on your phone, and syncs with your browser only over your own Wi-Fi.
 
 [![Download Latest Release](https://img.shields.io/github/v/release/azahinhasan/password-manager-mobile?label=Download&style=for-the-badge&color=2081ED)](https://github.com/azahinhasan/password-manager-mobile/releases/latest)
 
-## Why it's secure
-
-- Locked behind a **PIN only you know** — the PIN itself is never stored, only a one-way hash of it.
-- Every entry is **encrypted on your device** before it's saved, so your phone's storage never holds a readable copy of your passwords.
-- **Nothing leaves your device.** No cloud, no account, no analytics — there's no server for your data to go to in the first place.
-- You're in control of backups: export an encrypted or plain copy whenever you choose, on your own terms.
-
-## Why choose this app
-
-- **Free and open** — no ads, no subscription, no features locked behind a paywall.
-- **You own your data** — export and import mean you're never locked in.
-- **Built for real use** — organize entries by platform (Google, Steam, or anything you add yourself), color-code them, and find what you need fast.
-- **Looks how you want** — light, dark, or a custom warm theme, your choice.
-
 ## Features
 
-- PIN-protected vault, encrypted on-device
-- Add, edit, and delete entries — platform, username and/or email, password, notes
-- Custom platforms with your own names and colors
-- Filter your vault by platform
-- Export (encrypted or plain JSON) and import your vault anytime
-- Light, dark, and custom theme options
+### Vault
+
+- **Logins:** platform, username, email, phone, password, website and notes.
+- **Wallet:** cards, addresses and secure notes, kept in the same encrypted vault.
+- **Authenticator:** 2FA codes (TOTP) for your logins. Add one by scanning the site's QR code.
+- **Password history:** the last 5 passwords of each login are kept, in case a change goes wrong.
+- **Password generator:** strong random passwords in one tap.
+- **Organising:** custom platforms with your own names and colours, filters, and search.
+
+### Security
+
+- **Unlocking:** a PIN, or your fingerprint or face. Only a one-way hash of the PIN is stored.
+- **Encryption:** everything is encrypted on the device (AES-GCM).
+- **Locking:** auto-lock when you leave the app, and hidden from the app switcher.
+- **Per-login PIN:** for important logins, optionally with their own PIN.
+- **Self-destruct:** chosen logins are deleted silently after too many wrong PINs.
+- **Password health:** a score plus lists of weak, reused, old and breached passwords, with a link to each site's change-password page.
+- **Breach check (optional):** only the first 5 characters of a password's fingerprint are sent, never the password itself.
+
+### Autofill
+
+- **On Android:** fills logins in Chrome and other apps, and offers to save new ones.
+- **In the browser:** the extension fills logins, cards, addresses and 2FA codes, and offers to save new logins.
+- **Strong passwords on sign-up:** the extension suggests one on sign-up and change-password forms.
+- **Fake-site warning:** the extension warns when a site imitates a real one (for example `faceb00k.com`), and never fills or saves logins there.
+
+### Browser sync
+
+- **How it works:** pair the phone and browser once, then logins sync both ways over the same Wi-Fi, encrypted from end to end. Nothing goes through the internet.
+- **Per-login choices:** any login can stay on the phone only.
+- **2FA keys:** they stay on the phone unless you switch one on for the browser.
+
+### Your data
+
+- **Emergency kit:** back up your vault as a file locked with a backup code you write down. It restores on a new phone or in the browser, and Vaultly reminds you when a backup is due.
+- **Moving from a browser:** import logins exported from your browser, with duplicates skipped.
+- **Remove duplicates:** cleans up repeated copies of the same account on either side.
+- **Themes:** light, dark, or a custom warm theme.
+
+## Browser extension
+
+See [extension/README.md](extension/README.md) for how to build and load it.
 
 ## Screenshots
 
