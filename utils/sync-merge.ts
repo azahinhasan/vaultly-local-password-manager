@@ -1,6 +1,7 @@
 // Merging logins between the phone and the browser. Shared by the app and the
 // extension (no React Native imports).
 import { sameLogin } from "./import-merge.ts";
+import { absorbHistory, type PasswordChange } from "./password-history.ts";
 
 export interface SyncEntry {
   id: string;
@@ -16,6 +17,7 @@ export interface SyncEntry {
   requirePin?: boolean;
   customPin?: { salt: string; hash: string };
   deleteAfterWrong?: number;
+  history?: PasswordChange[];
 }
 
 /** A deleted login, remembered so the deletion reaches the other device. */
@@ -51,8 +53,9 @@ export function removeDuplicates<T extends SyncEntry>(entries: T[], now: number 
     }
     const twin = kept[i];
     const [win, lose] = time(e) > time(twin) ? [e, twin] : [twin, e];
-    const merged: T = { ...win };
-    let changed = false;
+    // The deleted copy's passwords live on in the kept copy's history.
+    const merged: T = absorbHistory({ ...win }, lose, time(lose), true);
+    let changed = merged.history !== win.history;
     for (const f of PROTECTION) {
       if (merged[f] === undefined && lose[f] !== undefined) {
         (merged as SyncEntry)[f] = lose[f] as never;
@@ -89,7 +92,10 @@ export function mergeVaults<T extends SyncEntry>(
     if (r.noSync) continue; // shouldn't arrive; never let it in
     const l = byId.get(r.id);
     if (l?.noSync) continue;
-    if (!l || time(r) > time(l)) byId.set(r.id, r);
+    if (!l) byId.set(r.id, r);
+    // Edited on both devices: the older copy's password goes into the newer one's history.
+    else if (time(r) > time(l)) byId.set(r.id, absorbHistory(r, l, time(l)));
+    else byId.set(l.id, absorbHistory(l, r, time(r)));
   }
 
   const alive = [...byId.values()].filter((e) => {

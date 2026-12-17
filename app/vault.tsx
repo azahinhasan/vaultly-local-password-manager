@@ -22,6 +22,7 @@ import { loadEncryptedVault, VaultEntry } from "@/utils/vault-storage";
 import { Ionicons } from "@expo/vector-icons";
 import { useFocusEffect } from "@react-navigation/native";
 import * as Clipboard from "expo-clipboard";
+import { copySecret } from "@/utils/clipboard";
 import { Redirect, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
@@ -35,10 +36,6 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 
 const REVEAL_MS = 15_000;
-const CLIPBOARD_CLEAR_MS = 30_000;
-
-// Module-level so the clear still fires after leaving this screen.
-let clipboardTimer: ReturnType<typeof setTimeout> | undefined;
 
 export default function VaultScreen() {
   const { vaultKey, lock, verifyCurrentPin } = useAuth();
@@ -167,15 +164,8 @@ export default function VaultScreen() {
 
   // Passwords are wiped from the clipboard after 30 s; other details stay put.
   const copyPassword = async (password: string) => {
-    await Clipboard.setStringAsync(password);
+    await copySecret(password);
     showSnackbar("Password copied · clears in 30 s");
-    clearTimeout(clipboardTimer);
-    clipboardTimer = setTimeout(async () => {
-      // Only clear if the clipboard still holds our value.
-      if ((await Clipboard.getStringAsync()) === password) {
-        await Clipboard.setStringAsync("");
-      }
-    }, CLIPBOARD_CLEAR_MS);
   };
 
   const copyDetail = async (label: string, value: string) => {

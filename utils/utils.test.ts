@@ -324,3 +324,47 @@ test("remove duplicates keeps the newest copy and any PIN protection", () => {
   assert.equal(entries[0].requirePin, true);
   assert.equal(entries[0].updatedAt, 50); // protection copied over counts as a change
 });
+
+import { absorbHistory, carryHistory, HISTORY_LIMIT, tidyHistory, type PasswordChange } from "./password-history.ts";
+type WithHistory = { password: string; history?: PasswordChange[] };
+import { isValidEntryShape } from "./entry-shape.ts";
+
+test("password history: a changed password is kept, edits without history keep it, [] clears", () => {
+  const v1: WithHistory = { password: "one" };
+  const v2 = carryHistory(v1, { password: "two" }, 10);
+  assert.deepEqual(v2.history, [{ password: "one", changedAt: 10 }]);
+  // a form that doesn't send history back doesn't wipe it
+  assert.deepEqual(carryHistory(v2, { password: "two" }, 20).history, v2.history);
+  assert.deepEqual(carryHistory(v2, { password: "two", history: [] }, 20).history, []);
+  // changing back to an old password doesn't list it as history twice
+  const v3 = carryHistory(v2, { password: "one" }, 30);
+  assert.deepEqual(v3.history, [{ password: "two", changedAt: 30 }]);
+  const many = Array.from({ length: 9 }, (_, i) => ({ password: `p${i}`, changedAt: i }));
+  assert.equal(tidyHistory(many, "x").length, HISTORY_LIMIT);
+  assert.equal(tidyHistory(many, "x")[0].password, "p8");
+});
+
+test("sync conflict and duplicate removal keep the losing password in history", () => {
+  const T = 1_000;
+  const phone: SyncEntry[] = [{ id: "a", platform: "GitHub", username: "me", password: "phone-new", updatedAt: T + 1 }];
+  const browser: SyncEntry[] = [{ id: "a", platform: "GitHub", username: "me", password: "browser-new", updatedAt: T + 2 }];
+  const onPhone = mergeVaults(phone, [], browser, [], T + 5).entries;
+  const onBrowser = mergeVaults(browser, [], phone, [], T + 5).entries;
+  assert.equal(onPhone[0].password, "browser-new");
+  assert.deepEqual(onPhone[0].history, [{ password: "phone-new", changedAt: T + 1 }]);
+  assert.deepEqual(onBrowser, onPhone); // both devices end up the same
+  const { entries } = removeDuplicates([
+    { id: "1", platform: "X", username: "u", password: "old", updatedAt: 1, history: [{ password: "older", changedAt: 0 }] },
+    { id: "2", platform: "X", email: "u", password: "new", updatedAt: 2 },
+  ], 9);
+  assert.deepEqual(entries[0].history?.map((h) => h.password), ["old", "older"]);
+  assert.equal(absorbHistory<WithHistory>({ password: "same" }, { password: "same" }, 1).history, undefined);
+});
+
+test("entry check rejects bad history from a file or the other device", () => {
+  const ok = { platform: "X", password: "p", history: [{ password: "o", changedAt: 1 }] };
+  assert.equal(isValidEntryShape(ok), true);
+  assert.equal(isValidEntryShape({ ...ok, history: [{ password: 5, changedAt: 1 }] }), false);
+  assert.equal(isValidEntryShape({ ...ok, history: "nope" }), false);
+  assert.equal(isValidEntryShape({ ...ok, history: Array(HISTORY_LIMIT + 1).fill({ password: "o", changedAt: 1 }) }), false);
+});

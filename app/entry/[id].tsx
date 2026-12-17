@@ -19,6 +19,8 @@ import { pwnedCount } from "@/utils/breach";
 import { makeEntryPin } from "@/utils/entry-pin";
 import { onCustomPinOk } from "@/utils/self-destruct";
 import { isValidLimit } from "@/utils/self-destruct-policy";
+import { copySecret } from "@/utils/clipboard";
+import type { PasswordChange } from "@/utils/password-history";
 import {
   generatePassword,
   passwordStrength,
@@ -79,6 +81,8 @@ export default function EntryFormScreen() {
   const [pendingPin, setPendingPin] = useState("");
   const [pinError, setPinError] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  const [history, setHistory] = useState<PasswordChange[]>([]);
+  const [shownOld, setShownOld] = useState<number | null>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
   const [showInvalid, setShowInvalid] = useState(false);
   const [error, setError] = useState("");
@@ -109,6 +113,7 @@ export default function EntryFormScreen() {
             setWebsite(existing.website ?? "");
             setPassword(existing.password);
             setNotes(existing.notes ?? "");
+            setHistory(existing.history ?? []);
             setSyncOn(!existing.noSync);
             setRequirePin(!!existing.requirePin);
             setCustomPin(existing.customPin ?? null);
@@ -284,6 +289,33 @@ export default function EntryFormScreen() {
       setIsSaving(false);
     }
   };
+
+  // Clears right away (not on Save), touching only this login's history.
+  const clearHistory = () =>
+    setDialog({
+      title: "Clear password history?",
+      message: "The earlier passwords of this login are deleted. This can't be undone.",
+      options: [
+        { label: "Cancel" },
+        {
+          label: "Clear",
+          destructive: true,
+          onPress: async () => {
+            try {
+              const current = await loadEncryptedVault(vaultKey);
+              await saveEncryptedVault(
+                current.map((e) => (e.id === id ? { ...e, history: [] } : e)),
+                vaultKey,
+              );
+              setHistory([]);
+              showSnackbar("Password history cleared");
+            } catch {
+              setError("Couldn't clear the history.");
+            }
+          },
+        },
+      ],
+    });
 
   const handleDelete = async () => {
     if (!entries) {
@@ -539,6 +571,74 @@ export default function EntryFormScreen() {
               </View>
             )}
           </View>
+
+          {!isNew && history.length > 0 && (
+            <View
+              style={[
+                styles.protect,
+                { borderColor: colors.border, backgroundColor: colors.surface },
+              ]}
+            >
+              <View style={styles.protectRow}>
+                <Ionicons name="time-outline" size={20} color={colors.text} />
+                <View style={styles.protectText}>
+                  <Text style={[styles.protectTitle, { color: colors.text }]}>
+                    Password history
+                  </Text>
+                  <Text style={[styles.protectSub, { color: colors.subtext }]}>
+                    Earlier passwords of this login, newest first
+                  </Text>
+                </View>
+                <Pressable
+                  onPress={clearHistory}
+                  accessibilityRole="button"
+                  accessibilityLabel="Clear password history"
+                  hitSlop={8}
+                >
+                  <Text style={[styles.historyClear, { color: colors.error }]}>Clear</Text>
+                </Pressable>
+              </View>
+              {history.map((h, i) => (
+                <View key={h.changedAt + ":" + i} style={[styles.protectRow, styles.protectPin]}>
+                  <View style={styles.protectText}>
+                    <Text
+                      style={[styles.historyPassword, { color: colors.text }]}
+                      numberOfLines={1}
+                      selectable={shownOld === i}
+                    >
+                      {shownOld === i ? h.password : "••••••••••"}
+                    </Text>
+                    <Text style={[styles.protectSub, { color: colors.subtext }]}>
+                      Replaced {new Date(h.changedAt).toLocaleDateString()}
+                    </Text>
+                  </View>
+                  <Pressable
+                    onPress={() => setShownOld(shownOld === i ? null : i)}
+                    accessibilityRole="button"
+                    accessibilityLabel={shownOld === i ? "Hide old password" : "Show old password"}
+                    hitSlop={8}
+                  >
+                    <Ionicons
+                      name={shownOld === i ? "eye-off-outline" : "eye-outline"}
+                      size={20}
+                      color={colors.text}
+                    />
+                  </Pressable>
+                  <Pressable
+                    onPress={async () => {
+                      await copySecret(h.password);
+                      showSnackbar("Old password copied · clears in 30 s");
+                    }}
+                    accessibilityRole="button"
+                    accessibilityLabel="Copy old password"
+                    hitSlop={8}
+                  >
+                    <Ionicons name="copy-outline" size={20} color={colors.text} />
+                  </Pressable>
+                </View>
+              ))}
+            </View>
+          )}
 
           <View>
             {labelRow("Notes", "Optional")}
@@ -872,6 +972,15 @@ const styles = StyleSheet.create({
   protectSub: {
     fontSize: 12,
     fontWeight: "600",
+  },
+  historyPassword: {
+    fontSize: 15,
+    fontWeight: "700",
+    fontFamily: Platform.OS === "ios" ? "Menlo" : "monospace",
+  },
+  historyClear: {
+    fontSize: 13,
+    fontWeight: "800",
   },
   limitField: {
     marginTop: 6,

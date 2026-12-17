@@ -1,4 +1,5 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { carryHistory, type PasswordChange } from "./password-history";
 import { gcm } from "@noble/ciphers/aes.js";
 import {
   bytesToHex,
@@ -34,6 +35,8 @@ export interface VaultEntry {
   updatedAt?: number;
   /** True: stays on this phone only, never synced with the browser. */
   noSync?: boolean;
+  /** Earlier passwords, newest first (see password-history.ts). */
+  history?: PasswordChange[];
 }
 
 interface EncryptedVault {
@@ -116,8 +119,9 @@ export async function saveEncryptedVault(
     if (before) {
       const now = Date.now();
       const old = new Map(before.map((e) => [e.id, e]));
-      vault = vault.map((e) => {
-        const prev = old.get(e.id);
+      vault = vault.map((next) => {
+        const prev = old.get(next.id);
+        const e = carryHistory(prev, next, now); // a replaced password goes to history
         const changed = prev ? !sameContent(prev, e) : !e.updatedAt;
         return changed ? { ...e, updatedAt: now } : e;
       });

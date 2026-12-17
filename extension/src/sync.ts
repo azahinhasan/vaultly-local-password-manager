@@ -11,6 +11,7 @@ import {
   type Sealed,
 } from "../../utils/sync-protocol.ts";
 import { prefixOf, scan, type Found, type Probe } from "./scan.ts";
+import { isValidEntryShape } from "../../utils/entry-shape.ts";
 import { openVault, sealVault, type Entry, type StoredVault } from "./vault.ts";
 
 // Browser side of sync: the extension connects to the phone's address on the
@@ -230,8 +231,9 @@ async function doSync(vaultKey: CryptoKey, vault: VaultAccess, manual: boolean):
   const msg = open<{ counter: number; entries: Entry[]; tombstones: Tombstone[] }>(key, reply);
   if (msg.counter !== cfg.counter) throw new Error("Unexpected answer from the phone. Try again.");
 
+  // Same checks as the phone applies to what this browser sends.
   const valid = (Array.isArray(msg.entries) ? msg.entries : []).filter(
-    (e) => e && typeof e.id === "string" && typeof e.platform === "string" && typeof e.password === "string",
+    (e) => isValidEntryShape(e) && typeof e.id === "string",
   );
   // Merge with the vault as it is now (it may have changed while waiting).
   const merged = mergeVaults(await vault.load(vaultKey), await tombstones(), valid, msg.tombstones ?? []);

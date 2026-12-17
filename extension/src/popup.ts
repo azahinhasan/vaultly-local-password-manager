@@ -15,6 +15,7 @@ import {
 } from "./lock.ts";
 import { send } from "./send.ts";
 import { makeEntryPin, type Entry } from "./vault.ts";
+import type { PasswordChange } from "../../utils/password-history.ts";
 
 const app = document.getElementById("app")!;
 
@@ -608,6 +609,41 @@ function editView(entry: Entry | null, url: string | null = null) {
     send({ type: "upsert", entry: updated }).then(() => listView(), fail(err));
   };
 
+  // Earlier passwords (the login was opened, so its PIN was already asked for).
+  const historyBox = h("div", { class: "sub flat" });
+  const renderHistory = (list: PasswordChange[]) => {
+    if (!entry || list.length === 0) return void historyBox.replaceChildren();
+    const clear = h("button", { class: "mini danger-text", textContent: "Clear" });
+    clear.onclick = async () => {
+      if ((await ask("Delete the earlier passwords of this login?", { ok: "Clear", danger: true })) === null) return;
+      send({ type: "clearHistory", id: entry.id }).then(() => renderHistory([]), fail(err));
+    };
+    historyBox.replaceChildren(
+      h("div", { class: "top" }, h("h3", {}, "Password history"), clear),
+      ...list.map((old) => {
+        const text = h("span", { class: "site mono", textContent: "••••••••••" });
+        const showBtn = h("button", { class: "mini", textContent: "Show" });
+        showBtn.onclick = () => {
+          const hidden = text.textContent === "••••••••••";
+          text.textContent = hidden ? old.password : "••••••••••";
+          showBtn.textContent = hidden ? "Hide" : "Show";
+        };
+        return h(
+          "div",
+          { class: "entry" },
+          h("div", { class: "entry-main" }, text, h("span", {}, `Replaced ${new Date(old.changedAt).toLocaleDateString()}`)),
+          showBtn,
+          h("button", {
+            class: "mini",
+            textContent: "Copy",
+            onclick: () => navigator.clipboard.writeText(old.password).then(() => (err.textContent = ""), fail(err)),
+          }),
+        );
+      }),
+    );
+  };
+  renderHistory(entry?.history ?? []);
+
   const del =
     entry &&
     h("button", {
@@ -639,6 +675,7 @@ function editView(entry: Entry | null, url: string | null = null) {
       h("span", {}, "Password"),
       h("div", { class: "pw" }, password, reveal, gen),
     ),
+    historyBox,
     field("Website", website),
     field("Notes", notes),
     option(

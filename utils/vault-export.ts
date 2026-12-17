@@ -1,4 +1,4 @@
-import { isValidLimit } from "./self-destruct-policy";
+import { isValidEntryShape as isValidEntry } from "./entry-shape";
 import * as Crypto from "expo-crypto";
 import { File, Paths } from "expo-file-system";
 import * as SecureStore from "expo-secure-store";
@@ -13,30 +13,7 @@ interface EncryptedVaultFile {
 }
 
 export function isValidEntryShape(value: unknown): value is VaultEntry {
-  if (!value || typeof value !== "object") {
-    return false;
-  }
-  const entry = value as Record<string, unknown>;
-  return (
-    typeof entry.platform === "string" &&
-    typeof entry.password === "string" &&
-    (entry.username === undefined || typeof entry.username === "string") &&
-    (entry.email === undefined || typeof entry.email === "string") &&
-    (entry.phone === undefined || typeof entry.phone === "string") &&
-    (entry.requirePin === undefined || typeof entry.requirePin === "boolean") &&
-    (entry.noSync === undefined || typeof entry.noSync === "boolean") &&
-    (entry.updatedAt === undefined || (typeof entry.updatedAt === "number" && Number.isFinite(entry.updatedAt))) &&
-    (entry.deleteAfterWrong === undefined ||
-      (typeof entry.deleteAfterWrong === "number" && isValidLimit(entry.deleteAfterWrong))) &&
-    (entry.customPin === undefined ||
-      (typeof entry.customPin === "object" &&
-        entry.customPin !== null &&
-        typeof (entry.customPin as Record<string, unknown>).salt === "string" &&
-        typeof (entry.customPin as Record<string, unknown>).hash === "string")) &&
-    (entry.notes === undefined || typeof entry.notes === "string") &&
-    (entry.website === undefined || typeof entry.website === "string") &&
-    (entry.color === undefined || typeof entry.color === "string")
-  );
+  return isValidEntry(value);
 }
 
 async function shareAndCleanup(file: File): Promise<void> {

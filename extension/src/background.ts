@@ -10,6 +10,7 @@ import {
 } from "../../utils/autofill-match.ts";
 import { planImport } from "../../utils/import-merge.ts";
 import { removeDuplicates } from "../../utils/sync-merge.ts";
+import { carryHistory } from "../../utils/password-history.ts";
 import { buildRegistry, mainPinVictims, type Registry } from "../../utils/self-destruct-policy.ts";
 import { loginsFromBrowserCsv } from "./csv.ts";
 import { DEFAULT_LOCK, keepUntil, lockOption } from "./lock.ts";
@@ -157,10 +158,16 @@ interface SaveOptions {
 async function save(key: CryptoKey, entries: Entry[], options: SaveOptions = {}) {
   const s = await stored();
   if (!s) throw new Error("No vault yet.");
-  if (!options.fromSync && !options.localOnly) {
-    // Remember deletions so they reach the phone.
-    const ids = new Set(entries.map((e) => e.id));
-    await addTombstones((await load(key)).filter((e) => !ids.has(e.id) && !e.noSync).map((e) => e.id));
+  if (!options.fromSync) {
+    const before = await load(key);
+    const old = new Map(before.map((e) => [e.id, e]));
+    const now = Date.now();
+    entries = entries.map((e) => carryHistory(old.get(e.id), e, now)); // a replaced password goes to history
+    if (!options.localOnly) {
+      // Remember deletions so they reach the phone.
+      const ids = new Set(entries.map((e) => e.id));
+      await addTombstones(before.filter((e) => !ids.has(e.id) && !e.noSync).map((e) => e.id));
+    }
   }
   await chrome.storage.local.set({ vault: await sealVault(entries, key, s.salt) });
   // Keep the self-destruct list in step with the logins (it's needed while locked).
@@ -387,6 +394,17 @@ async function handle(msg: Record<string, any>, sender: Sender): Promise<unknown
     case "remove":
       await deleteIds(await needKey(), [String(msg.id)]);
       return {};
+
+    case "clearHistory": {
+      const key = await needKey();
+      const entries = await load(key);
+      const e = entries.find((x) => x.id === msg.id);
+      if (!e) throw new Error("That login no longer exists.");
+      e.history = [];
+      e.updatedAt = Date.now(); // so the phone clears it too
+      await save(key, entries);
+      return {};
+    }
 
     case "changeMaster": {
       // Same check as unlock: wrong guesses count toward throttling and self-destruct.

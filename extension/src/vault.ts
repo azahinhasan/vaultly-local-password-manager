@@ -3,6 +3,8 @@
 // the password (not a short PIN) and the high iteration count are the defence
 // against someone who copies the browser profile.
 
+import type { PasswordChange } from "../../utils/password-history.ts";
+
 export interface Entry {
   id: string;
   platform: string;
@@ -24,6 +26,8 @@ export interface Entry {
   customPin?: { salt: string; hash: string };
   /** Silently delete after this many wrong PINs in a row (1-99). */
   deleteAfterWrong?: number;
+  /** Earlier passwords, newest first (see password-history.ts). */
+  history?: PasswordChange[];
 }
 
 const hex = (bytes: Uint8Array) => [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
