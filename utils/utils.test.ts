@@ -397,3 +397,36 @@ test("phishing: flags fake sites, not the real ones", () => {
     assert.equal(lookalikeOf(host, known), null, host);
   }
 });
+
+import { changePasswordUrl, OLD_AFTER_MS, passwordHealth } from "./password-health.ts";
+
+test("password health: weak, reused and old; protected logins left out", () => {
+  const now = 10 * OLD_AFTER_MS;
+  const strong = "Xq7#mP2$vL9!wR4z";
+  const report = passwordHealth(
+    [
+      { id: "weak", platform: "A", password: "abc123", updatedAt: now },
+      { id: "r1", platform: "B", password: strong, updatedAt: now },
+      { id: "r2", platform: "C", password: strong, updatedAt: now },
+      { id: "old", platform: "D", password: "Kd8&nT3@pQ6^sY1u", updatedAt: now - OLD_AFTER_MS - 1 },
+      // changed recently even though last edited long ago? history says when the password was set
+      { id: "fresh", platform: "E", password: "Wm5*hB8%cN2&jF7k", updatedAt: 1, history: [{ password: "x", changedAt: now - 1000 }] },
+      { id: "prot", platform: "F", password: strong, requirePin: true, updatedAt: now }, // same as r1/r2, but not shown
+    ],
+    now,
+  );
+  assert.deepEqual(report.weak.map((e) => e.id), ["weak"]);
+  assert.deepEqual(report.reused.map((g) => g.map((e) => e.id)), [["r1", "r2"]]);
+  assert.deepEqual(report.old.map((e) => e.id), ["old"]);
+  assert.equal(report.skippedProtected, 1);
+  assert.equal(report.checked, 5);
+  assert.equal(report.score, 20); // only "fresh" is fine
+  assert.equal(passwordHealth([{ id: "x", platform: "A", password: strong }], now, new Set(["x"])).score, 0);
+});
+
+test("change-password link uses the site, else the platform's domain, never an app package", () => {
+  const targets = { Facebook: { domains: ["facebook.com"], packages: [] } };
+  assert.equal(changePasswordUrl({ id: "1", platform: "X", password: "p", website: "https://www.example.com/login" }, targets), "https://example.com/.well-known/change-password");
+  assert.equal(changePasswordUrl({ id: "2", platform: "Facebook", password: "p", website: "com.facebook.katana" }, targets), "https://facebook.com/.well-known/change-password");
+  assert.equal(changePasswordUrl({ id: "3", platform: "Notes", password: "p" }, targets), null);
+});

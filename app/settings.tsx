@@ -40,7 +40,6 @@ import {
   openAutofillSettings,
   syncAvailable,
 } from "@/modules/vaultly-autofill";
-import { pwnedCount } from "@/utils/breach";
 import { Ionicons } from "@expo/vector-icons";
 import { Redirect, useRouter } from "expo-router";
 import * as LocalAuthentication from "expo-local-authentication";
@@ -87,7 +86,6 @@ export default function SettingsScreen() {
     string | null
   >(null);
   const [importPinError, setImportPinError] = useState("");
-  const [isCheckingBreaches, setIsCheckingBreaches] = useState(false);
   const [autofillOn, setAutofillOn] = useState(false);
 
   // Re-read when returning from Android's autofill settings screen.
@@ -443,51 +441,6 @@ export default function SettingsScreen() {
     });
   };
 
-  const checkVaultForBreaches = async () => {
-    setIsCheckingBreaches(true);
-    try {
-      const entries = await loadEncryptedVault(vaultKey);
-      if (entries.length === 0) {
-        setDialog({
-          title: "Nothing to check",
-          message: "Your vault is empty.",
-          options: [{ label: "OK" }],
-        });
-        return;
-      }
-
-      const breached: string[] = [];
-      for (const entry of entries) {
-        if ((await pwnedCount(entry.password)) > 0) {
-          breached.push(entry.platform);
-        }
-      }
-
-      setDialog(
-        breached.length === 0
-          ? {
-              title: "No known breaches",
-              message: `None of your ${entries.length} passwords were found in known breaches.`,
-              options: [{ label: "OK" }],
-            }
-          : {
-              title: `${breached.length} breached ${breached.length === 1 ? "password" : "passwords"}`,
-              message: `Found in known breaches: ${[...new Set(breached)].join(", ")}. Change these passwords.`,
-              options: [{ label: "OK" }],
-            },
-      );
-    } catch {
-      setDialog({
-        title: "Couldn't check",
-        message:
-          "The breach service couldn't be reached. Check your connection and try again.",
-        options: [{ label: "OK" }],
-      });
-    } finally {
-      setIsCheckingBreaches(false);
-    }
-  };
-
   const choosePinEvery = () =>
     setDialog({
       title: "Require PIN every",
@@ -694,14 +647,7 @@ export default function SettingsScreen() {
           {row("download-outline", "Import vault", handleImport)}
           {row("copy-outline", "Remove duplicates", handleRemoveDuplicates)}
           {row("share-outline", "Export vault", handleExport)}
-          {row(
-            "shield-checkmark-outline",
-            isCheckingBreaches ? "Checking..." : "Check vault for breaches",
-            isCheckingBreaches ? undefined : checkVaultForBreaches,
-            isCheckingBreaches ? (
-              <ActivityIndicator size="small" color={colors.text} />
-            ) : undefined,
-          )}
+          {row("shield-checkmark-outline", "Password health", () => router.push("/health"))}
           {row(
             "refresh",
             isCheckingUpdate ? "Checking..." : "Check for updates",

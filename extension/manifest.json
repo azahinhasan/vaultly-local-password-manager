@@ -34,6 +34,7 @@
     }
   ],
   "host_permissions": [
-    "http://*/*"
+    "http://*/*",
+    "https://api.pwnedpasswords.com/*"
   ]
 }

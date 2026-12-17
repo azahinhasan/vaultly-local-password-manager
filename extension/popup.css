@@ -146,3 +146,13 @@ details.danger-zone > summary > span { color: var(--error); }
 .mono { font-family: ui-monospace, Consolas, monospace; }
 .entry-main > .mono { color: var(--text); font-size: 12px; font-weight: 700; }
 .mini.danger-text { color: var(--error); }
+
+/* Password health */
+.score-card { display: flex; align-items: center; gap: 14px; padding: 12px; border: 2px solid var(--text); border-radius: 10px;
+  background: var(--surface); box-shadow: 3px 3px 0 var(--text); }
+.score-card b { display: block; font-weight: 900; }
+.score { font-size: 34px; font-weight: 900; min-width: 52px; text-align: center; font-variant-numeric: tabular-nums; }
+.score.good { color: var(--ok); }
+.score.fair { color: #d98a10; }
+.score.poor { color: var(--error); }
+.group-box { padding: 8px; border: 2px dashed var(--sub); border-radius: 10px; }

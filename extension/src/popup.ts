@@ -16,6 +16,8 @@ import {
 import { send } from "./send.ts";
 import { makeEntryPin, type Entry } from "./vault.ts";
 import type { PasswordChange } from "../../utils/password-history.ts";
+import { changePasswordUrl, passwordHealth, passwordSince } from "../../utils/password-health.ts";
+import { countInRange, splitHash } from "../../utils/pwned-range.ts";
 
 const app = document.getElementById("app")!;
 
@@ -33,7 +35,7 @@ function h<K extends keyof HTMLElementTagNameMap>(
   return e;
 }
 
-const show = (...nodes: Node[]) => {
+const show = (...nodes: (Node | string)[]) => {
   app.replaceChildren(...nodes);
   app.querySelector<HTMLInputElement>("input:not([type=checkbox])")?.focus();
 };
@@ -136,6 +138,7 @@ const ICONS = {
   eye: "M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8zM9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0",
   eyeOff:
     "M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24M1 1l22 22",
+  shield: "M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z",
   lock: "M5 11h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2zM7 11V7a5 5 0 0 1 10 0v4",
 };
 
@@ -458,6 +461,7 @@ async function listView(message = "") {
       h("h1", {}, "Vaultly"),
       iconButton(ICONS.add, "Add a login", () => editView(null, url)),
       eye,
+      iconButton(ICONS.shield, "Password health", () => void healthView().catch(fail(status))),
       iconButton(
         ICONS.settings,
         "Settings",
@@ -723,6 +727,101 @@ function group(title: string, summary: string, ...body: (Node | string)[]) {
   );
   d.setAttribute("name", "settings");
   return d;
+}
+
+/**
+ * Online breach check (HIBP k-anonymity): only the first 5 characters of the
+ * password's SHA-1 leave the browser; the match is made here.
+ */
+async function isBreached(password: string): Promise<boolean> {
+  const digest = await crypto.subtle.digest("SHA-1", new TextEncoder().encode(password));
+  const { prefix, suffix } = splitHash([...new Uint8Array(digest)].map((b) => b.toString(16).padStart(2, "0")).join(""));
+  const res = await fetch(`https://api.pwnedpasswords.com/range/${prefix}`, { headers: { "Add-Padding": "true" } });
+  if (!res.ok) throw new Error(`The breach service answered ${res.status}.`);
+  return countInRange(await res.text(), suffix) > 0;
+}
+
+// Kept while the popup is open, so going to edit a login and back doesn't redo the online check.
+let breachedIds: Set<string> | null = null;
+
+async function healthView() {
+  const { entries } = await send<{ entries: Entry[] }>({ type: "list" });
+  const report = passwordHealth(entries, Date.now(), breachedIds ?? undefined);
+  const status = h("p", { class: "hint" });
+
+  const row = (e: Entry, note?: string) => {
+    const url = changePasswordUrl(e, PLATFORM_TARGETS);
+    return h(
+      "div",
+      { class: "entry" },
+      h("button", { class: "entry-main", onclick: () => editView(e) }, h("b", {}, e.platform), h("span", {}, note ?? (loginOf(e) || "No username"))),
+      url && h("button", { class: "mini", textContent: "Change", title: `Change it on ${new URL(url).hostname}`, onclick: () => void chrome.tabs.create({ url }) }),
+    );
+  };
+  const section = (title: string, why: string, items: Entry[], note?: (e: Entry) => string) =>
+    items.length
+      ? h("div", { class: "sub flat" }, h("h3", {}, `${title} · ${items.length}`), h("p", { class: "hint" }, why), h("div", { class: "list" }, ...items.map((e) => row(e, note?.(e)))))
+      : "";
+
+  const breached = breachedIds ? entries.filter((e) => breachedIds!.has(e.id)) : [];
+  const issues = report.weak.length + report.reused.length + report.old.length + breached.length;
+
+  const check = h("button", { class: breachedIds ? "btn" : "btn primary", textContent: breachedIds ? "Check breaches again" : "Check for breaches" });
+  check.onclick = async () => {
+    const open = entries.filter((e) => !e.requirePin && e.password); // protected ones are left out, as above
+    check.disabled = true;
+    try {
+      const found = new Set<string>();
+      for (const [i, e] of open.entries()) {
+        check.textContent = `Checking ${i + 1} of ${open.length}…`;
+        if (await isBreached(e.password)) found.add(e.id);
+      }
+      breachedIds = found;
+      await healthView();
+    } catch (e) {
+      check.disabled = false;
+      check.textContent = "Check for breaches";
+      fail(status)(e instanceof TypeError ? new Error("The breach service couldn't be reached. Check your connection.") : e);
+      status.className = "error";
+    }
+  };
+
+  const tone = report.score >= 80 ? "good" : report.score >= 50 ? "fair" : "poor";
+  show(
+    h("div", { class: "top" }, h("h1", {}, "Password health"), h("button", { class: "btn", textContent: "Back", onclick: () => listView() })),
+    h(
+      "div",
+      { class: "score-card" },
+      h("span", { class: `score ${tone}` }, String(report.score)),
+      h(
+        "div",
+        {},
+        h("b", {}, issues ? "Some passwords need attention" : "Everything looks good"),
+        h("small", {}, `${report.checked} logins checked${report.skippedProtected ? ` · ${report.skippedProtected} protected left out` : ""}`),
+      ),
+    ),
+    h(
+      "p",
+      { class: "hint" },
+      breachedIds
+        ? `Breach check done: ${breached.length} found in known data breaches.`
+        : "Check online whether a password was in a data breach. Only the first 5 characters of each password's SHA-1 fingerprint are sent, never the password.",
+    ),
+    check,
+    status,
+    section("Breached", "Found in leaked password lists attackers try first. Change these first.", breached),
+    report.reused.length
+      ? h(
+          "div",
+          { class: "sub flat" },
+          h("h3", {}, `Reused · ${report.reused.flat().length}`),
+          h("p", { class: "hint" }, "One leak opens every login that shares the password. Give each its own."),
+          ...report.reused.map((g) => h("div", { class: "list group-box" }, h("small", {}, `Same password on ${g.length} logins`), ...g.map((e) => row(e)))),
+        )
+      : "",
+    section("Weak", "Short or simple: easy to guess. Open it and press Generate.", report.weak),
+    section("Old", "Not changed in over a year.", report.old, (e) => `Last changed ${new Date(passwordSince(e) ?? 0).toLocaleDateString()}`),
+  );
 }
 
 async function settingsView() {
