@@ -9,20 +9,32 @@ interface Login {
 }
 
 const norm = (v?: string) => (v ?? "").trim().toLowerCase();
-const digits = (v?: string) => (v ?? "").replace(/\D/g, "");
+/** "Epic Games", "epicgames", "Epic-Games" are one platform. */
+const platformKey = (v: string) => norm(v).replace(/[\s\p{P}]/gu, "");
+/** A phone number compares by its digits, anything else by its text. */
+const idKey = (v?: string) => {
+  const t = norm(v);
+  return /^\+?[\d\s().-]+$/.test(t) && /\d/.test(t) ? t.replace(/\D/g, "") : t;
+};
+/**
+ * Which field holds a value doesn't matter: the phone may keep "a@x.com" as a
+ * username where the browser keeps it as an email.
+ */
+const ids = (l: Login) =>
+  [...new Set([l.username, l.email, l.phone].map(idKey).filter(Boolean))].sort().join("\n");
 
 /**
- * The same account: same platform (any case/spacing) and the same username,
- * email and phone. The password doesn't matter, so an old backup can't add a
- * second copy of an account whose password was changed since. Logins with no
- * username/email/phone at all fall back to comparing the password.
+ * The same account: same platform (ignoring case, spaces, punctuation) and the
+ * same username/email/phone values, in whichever fields. The password doesn't
+ * matter, so an old backup can't add a second copy of an account whose password
+ * was changed since. Logins with no username/email/phone at all fall back to
+ * comparing the password.
  */
 export function sameLogin(a: Login, b: Login): boolean {
-  if (norm(a.platform) !== norm(b.platform)) return false;
-  const idA = [norm(a.username), norm(a.email), digits(a.phone)].join("\n");
-  const idB = [norm(b.username), norm(b.email), digits(b.phone)].join("\n");
-  if (idA !== idB) return false;
-  return idA !== "\n\n" || a.password === b.password;
+  if (platformKey(a.platform) !== platformKey(b.platform)) return false;
+  const idA = ids(a);
+  if (idA !== ids(b)) return false;
+  return idA !== "" || a.password === b.password;
 }
 
 /** Splits imported logins into new ones and ones already saved (in the vault or earlier in the file). */

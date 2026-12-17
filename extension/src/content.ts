@@ -23,31 +23,46 @@ root.append(
     "style",
     "",
     `:host { all: initial; }
-  .box { position: fixed; z-index: 2147483647; font: 14px system-ui, sans-serif; color: #111;
-    background: #fff; border: 2px solid #111; border-radius: 10px; box-shadow: 4px 4px 0 #111; overflow: hidden; }
-  .row { display: block; width: 100%; padding: 9px 12px; border: 0; background: none; text-align: left;
+  /* Light by default; dark when the system/browser theme is dark (not the site's own theme). */
+  .box { --surface: #fff; --text: #111; --sub: #555; --line: #111; --accent: #00E5A0; --on-accent: #111; --soft: #eee;
+    position: fixed; z-index: 2147483647; font: 14px system-ui, sans-serif; color: var(--text); color-scheme: light;
+    background: var(--surface); border: 2px solid var(--line); border-radius: 10px; box-shadow: 4px 4px 0 var(--line); overflow: hidden; }
+  @media (prefers-color-scheme: dark) {
+    .box { --surface: #272727; --text: #F3EEE4; --sub: #A39E94; --line: #F3EEE4; --on-accent: #00140D; --soft: #3a3a3a;
+      color-scheme: dark; }
+  }
+  .row { display: block; width: 100%; padding: 6px 10px; border: 0; background: none; text-align: left;
     cursor: pointer; font: inherit; color: inherit; }
-  .row:hover, .row:focus { background: #00E5A0; outline: none; }
+  /* Rows are 42px (6+16+14+6), so 210px shows 5 and the rest scroll. */
+  .drop { font-size: 13px; border-radius: 8px; box-shadow: 3px 3px 0 var(--line);
+    max-height: 210px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+  .drop .row b { font-size: 13px; line-height: 16px; font-weight: 700; }
+  .drop .row span { font-size: 11px; line-height: 14px; }
+  .drop .row b, .drop .row span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .drop .note { padding: 8px 10px; font-size: 12px; }
+  .row:hover, .row:focus { background: var(--accent); color: var(--on-accent); outline: none; }
+  .row:hover span, .row:focus span { color: inherit; }
+  .dots { letter-spacing: 1px; }
   .row b { display: block; font-weight: 800; }
-  .row span, .note { color: #555; font-size: 12px; }
+  .row span, .note { color: var(--sub); font-size: 12px; }
   .note { padding: 10px 12px; }
   .bar { top: 16px; right: 16px; width: 340px; padding: 14px; animation: slide-in .25s ease-out; }
   .bar.leaving { animation: slide-out .25s ease-in forwards; }
   .head { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 12px; }
   .head p { flex: 1; margin: 0; font-weight: 700; }
   .x { flex: none; width: 26px; height: 26px; margin: -4px -4px 0 0; border: 0; border-radius: 6px; background: none;
-    font: 700 18px/1 system-ui; color: #555; cursor: pointer; }
-  .x:hover, .x:focus-visible { background: #eee; color: #111; outline: none; }
+    font: 700 18px/1 system-ui; color: var(--sub); cursor: pointer; }
+  .x:hover, .x:focus-visible { background: var(--soft); color: var(--text); outline: none; }
   .actions { display: flex; flex-wrap: wrap; gap: 8px; }
-  .btn { padding: 7px 12px; border: 2px solid #111; border-radius: 8px; font: 800 13px system-ui;
-    background: #fff; cursor: pointer; }
+  .btn { padding: 7px 12px; border: 2px solid var(--line); border-radius: 8px; font: 800 13px system-ui;
+    background: var(--surface); color: var(--text); cursor: pointer; }
   .btn:active { transform: translate(1px, 1px); }
-  .btn.primary { background: #00E5A0; }
-  .btn.quiet { border-color: transparent; color: #555; padding-inline: 6px; }
+  .btn.primary { background: var(--accent); color: var(--on-accent); }
+  .btn.quiet { border-color: transparent; color: var(--sub); padding-inline: 6px; }
   .done { display: flex; align-items: center; gap: 12px; font-weight: 800; }
-  .check { flex: none; width: 34px; height: 34px; border-radius: 50%; background: #00E5A0; border: 2px solid #111;
+  .check { flex: none; width: 34px; height: 34px; border-radius: 50%; background: var(--accent); border: 2px solid var(--line);
     display: grid; place-items: center; animation: pop .35s cubic-bezier(.2, 1.6, .4, 1); }
-  .check path { fill: none; stroke: #111; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round;
+  .check path { fill: none; stroke: var(--on-accent); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round;
     stroke-dasharray: 24; stroke-dashoffset: 24; animation: draw .3s .2s ease-out forwards; }
   @keyframes slide-in { from { opacity: 0; transform: translateY(-12px); } }
   @keyframes slide-out { to { opacity: 0; transform: translateY(-12px); } }
@@ -100,7 +115,7 @@ function placeDrop(field: HTMLInputElement) {
   Object.assign(drop.style, {
     top: `${r.bottom + 4}px`,
     left: `${r.left}px`,
-    width: `${Math.max(r.width, 260)}px`,
+    width: `${Math.max(r.width, 220)}px`,
   });
   mount();
   drop.hidden = false;
@@ -123,10 +138,12 @@ async function showDrop(field: HTMLInputElement) {
   } else if (res.items?.length) {
     for (const item of res.items) {
       const row = el("button", "row");
+      // Fixed dots: the page never learns the password, not even its length.
       row.append(
-        el("b", "", item.platform),
-        el("span", "", item.protected ? "🔒 Protected · PIN required" : item.login || "No username"),
+        el("b", "", item.protected ? "🔒 Protected login" : item.login || "No username"),
+        el("span", item.protected ? "" : "dots", item.protected ? "PIN required" : "••••••••••"),
       );
+      row.title = item.platform;
       row.addEventListener("pointerdown", (e) => e.preventDefault()); // keep focus in the field
       row.addEventListener("click", () => (item.protected ? askProtected(field, item.id) : fill(field, item.id)));
       drop.append(row);

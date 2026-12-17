@@ -9,6 +9,7 @@ import {
   type FieldKind,
 } from "../../utils/autofill-match.ts";
 import { planImport } from "../../utils/import-merge.ts";
+import { removeDuplicates } from "../../utils/sync-merge.ts";
 import { buildRegistry, mainPinVictims, type Registry } from "../../utils/self-destruct-policy.ts";
 import { loginsFromBrowserCsv } from "./csv.ts";
 import { DEFAULT_LOCK, keepUntil, lockOption } from "./lock.ts";
@@ -408,6 +409,14 @@ async function handle(msg: Record<string, any>, sender: Sender): Promise<unknown
       await save(key, [], { localOnly: true });
       await unpair(); // or the phone would send everything back on the next sync
       return {};
+    }
+
+    case "removeDuplicates": {
+      // apply=false only counts, so the popup can ask first.
+      const key = await needKey();
+      const { entries, removed } = removeDuplicates(await load(key));
+      if (msg.apply && removed.length) await save(key, entries); // deletions sync to the phone
+      return { count: removed.length };
     }
 
     case "import": {

@@ -27,6 +27,7 @@ import {
   loadEncryptedVault,
   saveEncryptedVault,
 } from "@/utils/vault-storage";
+import { removeDuplicates } from "@/utils/sync-merge";
 import {
   disableBiometric,
   enableBiometric,
@@ -221,6 +222,50 @@ export default function SettingsScreen() {
         message: e instanceof Error ? e.message : "Something went wrong.",
         options: [{ label: "OK" }],
       });
+    }
+  };
+
+  const handleRemoveDuplicates = async () => {
+    const fail = (e: unknown) =>
+      setDialog({
+        title: "Couldn't remove duplicates",
+        message: e instanceof Error ? e.message : "Something went wrong.",
+        options: [{ label: "OK" }],
+      });
+    try {
+      const { removed } = removeDuplicates(await loadEncryptedVault(vaultKey));
+      if (removed.length === 0) {
+        setDialog({ title: "No duplicates", message: "Every login is saved only once.", options: [{ label: "OK" }] });
+        return;
+      }
+      const copies = `${removed.length} duplicate ${removed.length === 1 ? "copy" : "copies"}`;
+      setDialog({
+        title: "Remove duplicates?",
+        message: `Found ${copies} (same platform and same username, email or phone). The newest copy of each login is kept.`,
+        options: [
+          { label: "Cancel" },
+          {
+            label: "Remove",
+            destructive: true,
+            onPress: async () => {
+              try {
+                // Re-read: the vault may have changed (e.g. a sync) while the dialog was open.
+                const { entries, removed: gone } = removeDuplicates(await loadEncryptedVault(vaultKey));
+                await saveEncryptedVault(entries, vaultKey); // records the deletions for sync
+                setDialog({
+                  title: "Duplicates removed",
+                  message: `Removed ${gone.length} duplicate ${gone.length === 1 ? "copy" : "copies"}.`,
+                  options: [{ label: "OK" }],
+                });
+              } catch (e) {
+                fail(e);
+              }
+            },
+          },
+        ],
+      });
+    } catch (e) {
+      fail(e);
     }
   };
 
@@ -647,6 +692,7 @@ export default function SettingsScreen() {
             router.push("/manage-platforms"),
           )}
           {row("download-outline", "Import vault", handleImport)}
+          {row("copy-outline", "Remove duplicates", handleRemoveDuplicates)}
           {row("share-outline", "Export vault", handleExport)}
           {row(
             "shield-checkmark-outline",

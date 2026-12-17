@@ -37,6 +37,37 @@ export function mergeTombstones(a: Tombstone[], b: Tombstone[]): Tombstone[] {
 }
 
 /**
+ * Folds copies of the same account (sameLogin) into one: the newest copy is
+ * kept, plus any PIN protection another copy had. noSync logins are left alone.
+ */
+export function removeDuplicates<T extends SyncEntry>(entries: T[], now: number = Date.now()) {
+  const kept: T[] = [];
+  const removed: T[] = [];
+  for (const e of entries) {
+    const i = e.noSync ? -1 : kept.findIndex((k) => !k.noSync && sameLogin(k, e));
+    if (i < 0) {
+      kept.push(e);
+      continue;
+    }
+    const twin = kept[i];
+    const [win, lose] = time(e) > time(twin) ? [e, twin] : [twin, e];
+    const merged: T = { ...win };
+    let changed = false;
+    for (const f of PROTECTION) {
+      if (merged[f] === undefined && lose[f] !== undefined) {
+        (merged as SyncEntry)[f] = lose[f] as never;
+        changed = true;
+      }
+    }
+    // A protection copied over is a change: date it so the other device takes it too.
+    if (changed) merged.updatedAt = Math.max(now, time(win));
+    kept[i] = merged;
+    removed.push(lose);
+  }
+  return { entries: kept, removed };
+}
+
+/**
  * Merges the other device's logins into this device's:
  * - per login, the newest change wins; a deletion wins over older changes
  * - the same account saved separately on both devices (different ids) becomes
@@ -61,31 +92,12 @@ export function mergeVaults<T extends SyncEntry>(
     if (!l || time(r) > time(l)) byId.set(r.id, r);
   }
 
-  const kept: T[] = [];
-  for (const e of byId.values()) {
+  const alive = [...byId.values()].filter((e) => {
     const deletedAt = tombs.get(e.id);
-    if (!e.noSync && deletedAt !== undefined && deletedAt >= time(e)) continue;
-
-    const i = e.noSync ? -1 : kept.findIndex((k) => !k.noSync && sameLogin(k, e));
-    if (i < 0) {
-      kept.push(e);
-      continue;
-    }
-    const twin = kept[i];
-    const [win, lose] = time(e) > time(twin) ? [e, twin] : [twin, e];
-    const merged: T = { ...win };
-    let changed = false;
-    for (const f of PROTECTION) {
-      if (merged[f] === undefined && lose[f] !== undefined) {
-        (merged as SyncEntry)[f] = lose[f] as never;
-        changed = true;
-      }
-    }
-    // A protection copied over is a change: date it so the other device takes it too.
-    if (changed) merged.updatedAt = Math.max(now, time(win));
-    kept[i] = merged;
-    tombs.set(lose.id, Math.max(tombs.get(lose.id) ?? 0, now, time(lose)));
-  }
+    return e.noSync || deletedAt === undefined || deletedAt < time(e);
+  });
+  const { entries: kept, removed } = removeDuplicates(alive, now);
+  for (const lose of removed) tombs.set(lose.id, Math.max(tombs.get(lose.id) ?? 0, now, time(lose)));
 
   return { entries: kept, tombstones: [...tombs].map(([id, deletedAt]) => ({ id, deletedAt })) };
 }

@@ -231,7 +231,7 @@ test("import skips logins already saved", () => {
   assert.equal(importSummary(0, 0, 0), "Imported 0");
 });
 
-import { mergeVaults, syncable, type SyncEntry } from "./sync-merge.ts";
+import { mergeVaults, removeDuplicates, syncable, type SyncEntry } from "./sync-merge.ts";
 
 test("sync merge: newest wins, deletions travel, noSync stays put, twins become one", () => {
   const T = 1_000;
@@ -297,4 +297,30 @@ test("sync pairing: both sides get the same key and code; tampering fails", () =
   assert.deepEqual(open(p.key, msg), { counter: 1, hi: "there" });
   assert.throws(() => open(fake.key, msg));
   assert.throws(() => open(p.key, { ...msg, data: (msg.data[0] === "a" ? "b" : "a") + msg.data.slice(1) }));
+});
+
+test("same account whichever field holds the email, however the platform is spaced", () => {
+  // The phone kept the email as a username; the browser kept it as an email.
+  const phone = { platform: "Epic Games", username: "Me@Gmail.com", password: "a" };
+  const browser = { platform: "Epicgames", email: "me@gmail.com", password: "a" };
+  assert.equal(sameLogin(phone, browser), true);
+  assert.equal(sameLogin(phone, { ...browser, email: "other@gmail.com" }), false);
+  assert.equal(sameLogin(phone, { ...browser, platform: "Epic Store" }), false);
+  // a numeric username is still matched by its digits, wherever it sits
+  assert.equal(sameLogin({ platform: "X", username: "017-11", password: "a" }, { platform: "X", phone: "01711", password: "b" }), true);
+});
+
+test("remove duplicates keeps the newest copy and any PIN protection", () => {
+  const list: SyncEntry[] = [
+    { id: "1", platform: "Epic Games", username: "me@gmail.com", password: "old", updatedAt: 1, requirePin: true },
+    { id: "2", platform: "Epicgames", email: "me@gmail.com", password: "new", updatedAt: 2 },
+    { id: "3", platform: "Epicgames", email: "me@gmail.com", password: "new", updatedAt: 2, noSync: true }, // left alone
+    { id: "4", platform: "GitHub", username: "me", password: "g" },
+  ];
+  const { entries, removed } = removeDuplicates(list, 50);
+  assert.deepEqual(entries.map((e) => e.id), ["2", "3", "4"]);
+  assert.deepEqual(removed.map((e) => e.id), ["1"]);
+  assert.equal(entries[0].password, "new");
+  assert.equal(entries[0].requirePin, true);
+  assert.equal(entries[0].updatedAt, 50); // protection copied over counts as a change
 });

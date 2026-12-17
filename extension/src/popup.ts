@@ -725,6 +725,27 @@ async function settingsView() {
     send({ type: "setLockAfter", lockAfter: value }).catch(fail(status)),
   );
 
+  const dedupeMsg = h("p", { class: "hint" });
+  const dedupeBtn = h("button", { class: "btn", textContent: "Find duplicates" });
+  dedupeBtn.onclick = async () => {
+    dedupeMsg.className = "hint";
+    try {
+      const { count } = await send<{ count: number }>({ type: "removeDuplicates", apply: false });
+      if (!count) return void (dedupeMsg.textContent = "No duplicates found.");
+      const go = await ask(
+        `Found ${count} duplicate ${count === 1 ? "copy" : "copies"}. Keep the newest copy of each login and delete the rest?`,
+        { ok: "Remove duplicates", danger: true },
+      );
+      if (go === null) return;
+      const r = await send<{ count: number }>({ type: "removeDuplicates", apply: true });
+      dedupeMsg.className = "hint ok";
+      dedupeMsg.textContent = `Removed ${r.count} duplicate ${r.count === 1 ? "copy" : "copies"}.`;
+    } catch (e) {
+      fail(dedupeMsg)(e);
+      dedupeMsg.className = "error";
+    }
+  };
+
   const syncBox = h("div", { class: "sub flat" });
   await renderSync(syncBox);
 
@@ -922,8 +943,8 @@ async function settingsView() {
     ),
 
     group(
-      "Import",
-      "From Chrome or Brave (CSV)",
+      "Import & clean up",
+      "From Chrome or Brave (CSV), remove duplicates",
       h(
         "p",
         { class: "hint" },
@@ -931,6 +952,14 @@ async function settingsView() {
       ),
       file,
       status,
+      h("h3", {}, "Remove duplicates"),
+      h(
+        "p",
+        { class: "hint" },
+        "Finds logins saved more than once (same site and same username or email) and keeps the newest copy of each.",
+      ),
+      dedupeBtn,
+      dedupeMsg,
     ),
 
     danger,
