@@ -1,3 +1,4 @@
+import { generatePassword } from "../../utils/password.ts";
 import { send } from "./send.ts";
 
 // Runs inside web pages: shows the fill dropdown on login fields and the
@@ -86,6 +87,26 @@ const ID_TYPES = ["text", "email", "tel"];
 const looksLikeLogin = (i: HTMLInputElement) =>
   /user|email|login|phone|mobile|account|identifier/i.test(`${i.autocomplete} ${i.name} ${i.id}`);
 
+const visiblePasswords = (scope: ParentNode) =>
+  [...scope.querySelectorAll<HTMLInputElement>("input[type=password]")].filter(visible);
+const NEW_PASSWORD_HINT = /new|confirm|create|regist|sign.?up|repeat|retype|again/i;
+
+/**
+ * A field for choosing a password (sign-up, change password), not for logging in.
+ * Two password fields = password + confirm; three = current + new + confirm.
+ */
+function isNewPassword(pw: HTMLInputElement): boolean {
+  if (/new-password/i.test(pw.autocomplete)) return true;
+  if (/current-password/i.test(pw.autocomplete)) return false;
+  const all = visiblePasswords(scopeOf(pw));
+  if (all.length >= 3) return all.indexOf(pw) > 0;
+  if (all.length === 2) return true;
+  const form = pw.form;
+  return NEW_PASSWORD_HINT.test(
+    `${pw.name} ${pw.id} ${pw.placeholder} ${pw.getAttribute("aria-label") ?? ""} ${form?.id ?? ""} ${form?.getAttribute("action") ?? ""}`,
+  );
+}
+
 /** The username/email/phone field that goes with a password field: the last visible one before it. */
 function identifierFor(pw: HTMLInputElement | null, scope: ParentNode) {
   const fields = [...scope.querySelectorAll<HTMLInputElement>("input")].filter(
@@ -131,8 +152,18 @@ interface Item {
 
 async function showDrop(field: HTMLInputElement) {
   const res = await send<{ locked?: boolean; items?: Item[] }>({ type: "matches" }).catch(() => null);
-  if (!res || document.activeElement !== field) return;
+  const offerStrong = isPassword(field) && isNewPassword(field);
+  if ((!res && !offerStrong) || document.activeElement !== field) return;
   drop.replaceChildren();
+  if (offerStrong) {
+    const row = el("button", "row");
+    row.append(el("b", "", "🔑 Use a strong password"), el("span", "", "20 random characters, saved to Vaultly"));
+    row.addEventListener("pointerdown", (e) => e.preventDefault()); // keep focus in the field
+    row.addEventListener("click", () => useStrongPassword(field));
+    drop.append(row);
+    if (!res?.items?.length) return placeDrop(field); // a sign-up page: no "locked" nag
+  }
+  if (!res) return placeDrop(field);
   if (res.locked) {
     drop.append(el("div", "note", "Vaultly is locked. Click the Vaultly icon in the toolbar to unlock."));
   } else if (res.items?.length) {
@@ -148,8 +179,27 @@ async function showDrop(field: HTMLInputElement) {
       row.addEventListener("click", () => (item.protected ? askProtected(field, item.id) : fill(field, item.id)));
       drop.append(row);
     }
-  } else return hideDrop();
+  } else if (!offerStrong) return hideDrop();
   placeDrop(field);
+}
+
+/**
+ * Fills the new-password fields (password and confirm) with one generated
+ * password. It's made here, never shown on the page, and handed to Vaultly at
+ * once as a pending save, so it isn't lost if the sign-up button isn't spotted.
+ */
+function useStrongPassword(field: HTMLInputElement) {
+  const password = generatePassword((n) => crypto.getRandomValues(new Uint8Array(n)), 20);
+  const scope = scopeOf(field);
+  const targets = visiblePasswords(scope).filter((p) => p === field || isNewPassword(p));
+  for (const p of targets) setValue(p, password);
+  const login = identifierFor(targets[0] ?? field, scope)?.value.trim() ?? "";
+  lastOffered = login + "\n" + password;
+  send({ type: "offerSave", login, password, generated: true }).catch(() => {});
+  drop.replaceChildren(
+    el("div", "note", "Strong password filled in. Vaultly will offer to save it after you sign up."),
+  );
+  setTimeout(hideDrop, 4000);
 }
 
 /** The login and password fields that go with the field the user picked. */
@@ -237,7 +287,7 @@ function capture(from: Element) {
     .catch(() => {});
 }
 
-const SUBMIT_TEXT = /log\s?in|sign\s?in|continue|next|submit|verify/i;
+const SUBMIT_TEXT = /log\s?in|sign\s?in|sign\s?up|register|create|join|continue|next|submit|verify|save/i;
 document.addEventListener("submit", (e) => e.target instanceof Element && capture(e.target), true);
 document.addEventListener(
   "click",

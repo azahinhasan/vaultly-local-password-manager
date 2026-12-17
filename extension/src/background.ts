@@ -580,7 +580,8 @@ async function handle(msg: Record<string, any>, sender: Sender): Promise<unknown
 
     case "offerSave": {
       const url = pageUrl(sender);
-      if (!msg.password || isNever(url, await neverList())) return {};
+      // A password Vaultly just generated is always offered: losing it would lock the user out.
+      if (!msg.password || (!msg.generated && isNever(url, await neverList()))) return {};
       const key = await getKey();
       if (key) {
         const existing = findExistingEntry(await load(key), targetOf(url), String(msg.login), PLATFORM_TARGETS);
