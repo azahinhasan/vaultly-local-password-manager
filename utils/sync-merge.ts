@@ -20,6 +20,8 @@ export interface SyncEntry {
   deleteAfterWrong?: number;
   history?: PasswordChange[];
   totp?: TotpConfig;
+  /** True: the 2FA key goes to the other device too. Off (default): it stays on the device that has it. */
+  totpSync?: boolean;
 }
 
 /** A deleted login, remembered so the deletion reaches the other device. */
@@ -28,12 +30,28 @@ export interface Tombstone {
   deletedAt: number;
 }
 
-// Kept from the removed copy when the kept one lacks it. totp too: losing a 2FA key can lock you out.
-const PROTECTION = ["requirePin", "customPin", "deleteAfterWrong", "totp"] as const;
+// Kept from the removed copy when the kept one lacks it.
+const PROTECTION = ["requirePin", "customPin", "deleteAfterWrong"] as const;
 const time = (e: SyncEntry) => e.updatedAt ?? 0;
 
-/** What may leave this device. */
-export const syncable = <T extends SyncEntry>(entries: T[]): T[] => entries.filter((e) => !e.noSync);
+/** A 2FA key this device keeps to itself. */
+const privateKey = (e: SyncEntry) => !!e.totp && !e.totpSync;
+
+/** What may leave this device: no noSync logins, and no 2FA keys that weren't switched on for sync. */
+export const syncable = <T extends SyncEntry>(entries: T[]): T[] =>
+  entries.filter((e) => !e.noSync).map((e) => (privateKey(e) ? withoutKey(e) : e));
+
+function withoutKey<T extends SyncEntry>(e: T): T {
+  const { totp: _key, totpSync: _sync, ...rest } = e;
+  return rest as T;
+}
+
+/** `to` takes `from`'s 2FA key (and its sync switch) if it has none. A lost key can lock you out. */
+function keepKey<T extends SyncEntry>(to: T, from: T | undefined): T {
+  if (to.totp || !from?.totp) return to;
+  // The switch always comes with the key: `to`'s own switch must never share a private key.
+  return { ...to, totp: from.totp, totpSync: from.totpSync ? true : undefined };
+}
 
 export function mergeTombstones(a: Tombstone[], b: Tombstone[]): Tombstone[] {
   const byId = new Map<string, number>();
@@ -64,6 +82,10 @@ export function removeDuplicates<T extends SyncEntry>(entries: T[], now: number 
         (merged as SyncEntry)[f] = lose[f] as never;
         changed = true;
       }
+    }
+    if (!merged.totp && lose.totp) {
+      Object.assign(merged, keepKey(merged, lose));
+      changed = true;
     }
     // A protection copied over is a change: date it so the other device takes it too.
     if (changed) merged.updatedAt = Math.max(now, time(win));
@@ -97,7 +119,8 @@ export function mergeVaults<T extends SyncEntry>(
     if (l?.noSync) continue;
     if (!l) byId.set(r.id, r);
     // Edited on both devices: the older copy's password goes into the newer one's history.
-    else if (time(r) > time(l)) byId.set(r.id, absorbHistory(r, l, time(l)));
+    // A key kept on this device survives the other device's newer copy, which never had it.
+    else if (time(r) > time(l)) byId.set(r.id, privateKey(l) ? keepKey(absorbHistory(r, l, time(l)), l) : absorbHistory(r, l, time(l)));
     else byId.set(l.id, absorbHistory(l, r, time(r)));
   }
 

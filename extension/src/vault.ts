@@ -32,6 +32,8 @@ export interface Entry {
   history?: PasswordChange[];
   /** 2FA key for this login's 6-digit codes (see totp.ts). */
   totp?: TotpConfig;
+  /** True: the 2FA key syncs too. Off by default: it stays on this device. */
+  totpSync?: boolean;
   /** Set for cards, addresses and secure notes (password is then ""); unset for logins. */
   kind?: ItemKind;
   card?: CardData;

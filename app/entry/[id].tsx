@@ -88,6 +88,8 @@ export default function EntryFormScreen() {
   const [history, setHistory] = useState<PasswordChange[]>([]);
   const [shownOld, setShownOld] = useState<number | null>(null);
   const [totp, setTotp] = useState<TotpConfig | null>(null);
+  // Off by default: the key stays on this phone even when the login syncs.
+  const [totpSync, setTotpSync] = useState(false);
   const [scannerOpen, setScannerOpen] = useState(false);
   const [keyEntryOpen, setKeyEntryOpen] = useState(false);
   const [totpKey, setTotpKey] = useState("");
@@ -124,6 +126,7 @@ export default function EntryFormScreen() {
             setNotes(existing.notes ?? "");
             setHistory(existing.history ?? []);
             setTotp(existing.totp ?? null);
+            setTotpSync(!!existing.totpSync);
             if (addCode && !existing.totp) setScannerOpen(true);
             setSyncOn(!existing.noSync);
             setRequirePin(!!existing.requirePin);
@@ -266,6 +269,7 @@ export default function EntryFormScreen() {
             password,
             ...(trimmedNotes ? { notes: trimmedNotes } : {}),
             ...(totp ? { totp } : {}),
+            ...(totp && totpSync ? { totpSync: true } : {}),
             ...(requirePin ? { requirePin: true } : {}),
             ...(requirePin && customPin ? { customPin } : {}),
             ...(wrongLimit ? { deleteAfterWrong: wrongLimit } : {}),
@@ -284,6 +288,7 @@ export default function EntryFormScreen() {
                 password,
                 notes: trimmedNotes || undefined,
                 totp: totp ?? undefined,
+                totpSync: totp && totpSync ? true : undefined,
                 requirePin: requirePin || undefined,
                 customPin: requirePin ? (customPin ?? undefined) : undefined,
                 deleteAfterWrong: wrongLimit,
@@ -356,7 +361,17 @@ export default function EntryFormScreen() {
       title: "Remove the 2FA key?",
       message:
         "Turn two-factor login off on the site first, or keep the key in another authenticator app. Otherwise you may be locked out. It's removed when you press Save.",
-      options: [{ label: "Cancel" }, { label: "Remove", destructive: true, onPress: () => setTotp(null) }],
+      options: [
+        { label: "Cancel" },
+        {
+          label: "Remove",
+          destructive: true,
+          onPress: () => {
+            setTotp(null);
+            setTotpSync(false);
+          },
+        },
+      ],
     });
 
   const handleDelete = async () => {
@@ -719,7 +734,24 @@ export default function EntryFormScreen() {
                   <Text style={[styles.historyClear, { color: colors.error }]}>Remove</Text>
                 </Pressable>
               </View>
-            ) : (
+            ) : null}
+            {totp && (
+              <View style={[styles.protectRow, styles.protectPin]}>
+                <Ionicons name="desktop-outline" size={20} color={colors.text} />
+                <View style={styles.protectText}>
+                  <Text style={[styles.protectTitle, { color: colors.text }]}>Show in browser extension</Text>
+                  <Text style={[styles.protectSub, { color: colors.subtext }]}>
+                    {!syncOn
+                      ? "This login doesn't sync, so its 2FA key stays on this phone."
+                      : totpSync
+                        ? "The key syncs to your browser, which can then show and fill this code."
+                        : "Off: the key stays on this phone. The login still syncs, without it."}
+                  </Text>
+                </View>
+                {syncOn && <ToggleSwitch value={totpSync} onValueChange={setTotpSync} label="Show this 2FA code in the browser extension" />}
+              </View>
+            )}
+            {totp ? null : (
               <View style={styles.protectPin}>
                 <View style={styles.totpButtons}>
                   <NeoBrutalButton label="Scan QR code" onPress={() => setScannerOpen(true)} />

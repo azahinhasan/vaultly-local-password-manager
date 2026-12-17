@@ -530,3 +530,41 @@ test("removing a duplicate never loses a 2FA key", () => {
   assert.deepEqual(entries[0].totp, totp);
   assert.equal(entries[0].updatedAt, 50); // dated, so the other device takes the key too
 });
+
+test("2FA keys stay on their device unless switched on for sync", () => {
+  const totp = { secret: "JBSWY3DPEHPK3PXP" };
+  const base: SyncEntry = { id: "g", platform: "GitHub", email: "a@x.com", password: "p" };
+  // Sending: a private key is left out, the login still goes; a switched-on key goes.
+  const [sentPrivate] = syncable<SyncEntry>([{ ...base, updatedAt: 1, totp }]);
+  assert.equal(sentPrivate.totp, undefined);
+  assert.equal(sentPrivate.platform, "GitHub");
+  assert.deepEqual(syncable<SyncEntry>([{ ...base, updatedAt: 1, totp, totpSync: true }])[0].totp, totp);
+
+  // Phone keeps a private key; the browser edits the login later (it never had the key).
+  const phone: SyncEntry[] = [{ ...base, updatedAt: 1, totp }];
+  const fromBrowser: SyncEntry[] = [{ ...base, password: "new", updatedAt: 5 }];
+  const onPhone = mergeVaults(phone, [], fromBrowser, [], 9).entries[0];
+  assert.equal(onPhone.password, "new");
+  assert.deepEqual(onPhone.totp, totp); // the browser's newer copy didn't wipe it
+  assert.equal(syncable([onPhone])[0].totp, undefined); // and the reply still doesn't carry it
+
+  // Sharing on: the browser gets the key. Then off again on the phone: the browser drops it.
+  const shared: SyncEntry = { ...base, updatedAt: 2, totp, totpSync: true };
+  const browser = mergeVaults<SyncEntry>([{ ...base, updatedAt: 1 }], [], syncable([shared]), [], 9).entries[0];
+  assert.deepEqual(browser.totp, totp);
+  const offAgain = syncable<SyncEntry>([{ ...base, updatedAt: 3, totp }]);
+  assert.equal(mergeVaults([browser], [], offAgain, [], 9).entries[0].totp, undefined);
+
+  // A duplicate copy's key carries its own switch, never the kept copy's.
+  const { entries } = removeDuplicates<SyncEntry>(
+    [
+      { ...base, id: "a", updatedAt: 1, totp },
+      { ...base, id: "b", updatedAt: 2, totpSync: true },
+    ],
+    50,
+  );
+  assert.deepEqual(entries[0].totp, totp);
+  assert.equal(entries[0].totpSync, undefined);
+  assert.ok(isValidEntryShape({ platform: "a", password: "b", totp, totpSync: true }));
+  assert.ok(!isValidEntryShape({ platform: "a", password: "b", totp, totpSync: "yes" }));
+});

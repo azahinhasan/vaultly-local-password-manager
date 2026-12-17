@@ -431,6 +431,7 @@ export default function VaultScreen() {
                       </Text>
                       <Text style={[styles.username, { color: colors.subtext }]} numberOfLines={1}>
                         {hidden ? "Protected · PIN required" : item.username || item.email || item.phone || "No username"}
+                        {item.totpSync && !item.noSync ? " · also in browser" : " · phone only"}
                       </Text>
                       <TotpCode config={item.totp} hidden={hidden} />
                     </View>

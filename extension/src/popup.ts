@@ -599,7 +599,7 @@ async function codesView(everything: Entry[], message = "") {
         "button",
         { class: "entry-main", onclick: async () => ((await unlockEntry(e)) ? editView(e) : listView()) },
         h("b", {}, h("span", { class: "secret" }, e.platform)),
-        h("span", { class: e.requirePin ? "" : "secret" }, e.requirePin ? "🔒 Protected" : loginOf(e) || "No username"),
+        h("span", { class: e.requirePin ? "" : "secret" }, e.requirePin ? "🔒 Protected" : loginOf(e) || "No username", e.totpSync ? " · from phone" : " · this browser only"),
       ),
       h("div", { class: "code-box" }, code, left),
       copy,
@@ -889,14 +889,23 @@ function editView(entry: Entry | null, url: string | null = null, focusCode = fa
 
   // ---- 2FA code ----
   let totp = entry?.totp;
+  // Switched on for sync on the phone: managed there. Removing or replacing it here
+  // would also delete it from the phone on the next sync.
+  const fromPhone = !!entry?.totp && !!entry.totpSync;
   const totpKey = h("input", { autocomplete: "off", spellcheck: false, placeholder: "Paste the setup key or otpauth:// link" });
+  const totpKeyField = h("label", {}, h("span", {}, "2FA key (optional)"), totpKey);
+  totpKeyField.hidden = fromPhone;
   const codeNow = h("span", { class: "code mono" });
   const codeLeft = h("span", { class: "left" });
   const totpBox = h("div", { class: "sub flat" });
   const renderTotp = () => {
     if (!totp) {
       totpBox.replaceChildren(
-        h("small", {}, "On the site, turn on two-factor login with an authenticator app and choose “can't scan?” to see the key."),
+        h(
+          "small",
+          {},
+          "On the site, turn on two-factor login with an authenticator app and choose “can't scan?” to see the key. A key added here stays in this browser. To have it on both, add it on your phone and turn on “Show in browser extension”.",
+        ),
       );
       return;
     }
@@ -920,7 +929,8 @@ function editView(entry: Entry | null, url: string | null = null, focusCode = fa
           textContent: "Copy",
           onclick: () => navigator.clipboard.writeText(totpCode(config).code).then(() => (err.textContent = ""), fail(err)),
         }),
-        h("button", {
+        !fromPhone &&
+          h("button", {
           class: "mini danger-text",
           textContent: "Remove",
           onclick: async () => {
@@ -930,6 +940,13 @@ function editView(entry: Entry | null, url: string | null = null, focusCode = fa
             renderTotp();
           },
         }),
+      ),
+      h(
+        "small",
+        {},
+        fromPhone
+          ? "From your phone. To stop showing it here, turn off “Show in browser extension” for this login on the phone."
+          : "Stays in this browser only.",
       ),
     );
   };
@@ -967,6 +984,7 @@ function editView(entry: Entry | null, url: string | null = null, focusCode = fa
       website: opt(website.value),
       notes: opt(notes.value),
       ...(totp ? { totp } : {}),
+      ...(fromPhone && totp === entry?.totp ? { totpSync: true } : {}),
       updatedAt: Date.now(),
       ...(sync.checked ? {} : { noSync: true }),
       ...(requirePin.checked
@@ -1044,7 +1062,7 @@ function editView(entry: Entry | null, url: string | null = null, focusCode = fa
       h("div", { class: "pw" }, password, reveal, gen),
     ),
     historyBox,
-    field("2FA key (optional)", totpKey),
+    totpKeyField,
     totpBox,
     field("Website", website),
     field("Notes", notes),

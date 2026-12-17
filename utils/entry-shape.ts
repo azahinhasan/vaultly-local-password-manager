@@ -34,6 +34,7 @@ export function isValidEntryShape(value: unknown): boolean {
     optional(entry.color, "string") &&
     (entry.history === undefined || isValidHistory(entry.history)) &&
     (entry.totp === undefined || isValidTotp(entry.totp)) &&
+    optional(entry.totpSync, "boolean") &&
     isValidItemShape(entry)
   );
 }
