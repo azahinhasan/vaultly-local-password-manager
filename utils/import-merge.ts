@@ -1,6 +1,12 @@
 // Import rules shared by the app and the browser extension (no React Native imports).
 
+import { sameItem, type AddressData, type CardData, type ItemKind } from "./vault-items.ts";
+
 interface Login {
+  kind?: ItemKind;
+  card?: CardData;
+  address?: AddressData;
+  notes?: string;
   platform: string;
   username?: string;
   email?: string;
@@ -31,6 +37,8 @@ const ids = (l: Login) =>
  * comparing the password.
  */
 export function sameLogin(a: Login, b: Login): boolean {
+  // Cards, addresses and notes have their own rule; they never equal a login.
+  if (a.kind || b.kind) return sameItem(a, b);
   if (platformKey(a.platform) !== platformKey(b.platform)) return false;
   const idA = ids(a);
   if (idA !== ids(b)) return false;

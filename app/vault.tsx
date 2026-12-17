@@ -19,6 +19,7 @@ import { subscribeEntriesDeleted } from "@/utils/self-destruct";
 import { onVaultSynced } from "@/utils/browser-sync";
 import { filterEntries, usedCategories } from "@/utils/vault-filter";
 import { loadEncryptedVault, VaultEntry } from "@/utils/vault-storage";
+import { addressText, expiryText, isLogin, itemSummary, KIND_LABELS, type ItemKind } from "@/utils/vault-items";
 import { Ionicons } from "@expo/vector-icons";
 import { useFocusEffect } from "@react-navigation/native";
 import * as Clipboard from "expo-clipboard";
@@ -58,6 +59,8 @@ export default function VaultScreen() {
   );
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<string | null>(null);
+  const [kindFilter, setKindFilter] = useState<ItemKind | null>(null);
+  const [addOpen, setAddOpen] = useState(false);
 
   useFocusEffect(
     useCallback(() => {
@@ -95,16 +98,19 @@ export default function VaultScreen() {
     [],
   );
 
+  // Platform categories describe logins; cards, addresses and notes have their own chips.
   const categories = useMemo(
-    () => usedCategories(entries ?? [], platforms),
+    () => usedCategories((entries ?? []).filter(isLogin), platforms),
     [entries, platforms],
   );
   const activeCategory =
     category && categories.includes(category) ? category : null;
-  const visible = useMemo(
-    () => filterEntries(entries ?? [], query, activeCategory, platforms),
-    [entries, query, activeCategory, platforms],
-  );
+  const visible = useMemo(() => {
+    const pool = (entries ?? []).filter((e) =>
+      kindFilter ? e.kind === kindFilter : !activeCategory || isLogin(e),
+    );
+    return filterEntries(pool, query, activeCategory, platforms);
+  }, [entries, query, activeCategory, kindFilter, platforms]);
 
   // Opt-in breach check, one entry at a time. A failed lookup (offline) just
   // leaves that entry unmarked; results are cached per session in breach.ts.
@@ -116,7 +122,7 @@ export default function VaultScreen() {
     let cancelled = false;
     (async () => {
       for (const entry of entries) {
-        if (entry.requirePin) continue;
+        if (entry.requirePin || entry.kind) continue;
         try {
           const count = await pwnedCount(entry.password);
           if (cancelled) return;
@@ -177,6 +183,7 @@ export default function VaultScreen() {
   // With only a password there is nothing to choose, so it copies directly.
   const startCopy = async (entry: VaultEntry) => {
     if (!(await unlockEntry(entry))) return;
+    if (entry.kind) return setCopyEntry(entry);
     const hasDetails = !!(entry.username || entry.email || entry.phone);
     if (hasDetails) {
       setCopyEntry(entry);
@@ -185,7 +192,29 @@ export default function VaultScreen() {
     }
   };
 
-  const copyOptions: AppDialogOption[] = copyEntry
+  // Card numbers, CVVs and notes are secrets: wiped from the clipboard after 30 s.
+  const itemCopyOptions = (e: VaultEntry): AppDialogOption[] => {
+    const secret = (label: string, value: string) => async () => {
+      await copySecret(value);
+      showSnackbar(`${label} copied · clears in 30 s`);
+    };
+    if (e.kind === "card" && e.card) {
+      return [
+        { label: `Card number (•••• ${e.card.number.slice(-4)})`, onPress: secret("Card number", e.card.number) },
+        ...(expiryText(e.card) ? [{ label: `Expiry: ${expiryText(e.card)}`, onPress: () => copyDetail("Expiry", expiryText(e.card!)) }] : []),
+        ...(e.card.holder ? [{ label: `Name: ${e.card.holder}`, onPress: () => copyDetail("Name", e.card!.holder!) }] : []),
+        ...(e.card.cvv ? [{ label: "Security code (CVV)", onPress: secret("Security code", e.card.cvv) }] : []),
+      ];
+    }
+    if (e.kind === "address" && e.address) {
+      return [{ label: "Whole address", onPress: () => copyDetail("Address", addressText(e.address!)) }];
+    }
+    return e.notes ? [{ label: "Note text", onPress: secret("Note", e.notes) }] : [];
+  };
+
+  const copyOptions: AppDialogOption[] = copyEntry?.kind
+    ? itemCopyOptions(copyEntry)
+    : copyEntry
     ? [
         ...(
           [
@@ -208,8 +237,18 @@ export default function VaultScreen() {
 
   const openEntry = async (entry: VaultEntry) => {
     if (!(await unlockEntry(entry))) return;
-    router.push({ pathname: "/entry/[id]", params: { id: entry.id } });
+    if (entry.kind) router.push({ pathname: "/item/[id]", params: { id: entry.id } });
+    else router.push({ pathname: "/entry/[id]", params: { id: entry.id } });
   };
+
+  const addOptions: AppDialogOption[] = [
+    { label: "Login", onPress: () => router.push({ pathname: "/entry/[id]", params: { id: "new" } }) },
+    ...(["card", "address", "note"] as const).map((k) => ({
+      label: KIND_LABELS[k],
+      onPress: () => router.push({ pathname: "/item/[id]", params: { id: "new", kind: k } }),
+    })),
+  ];
+  const KIND_ICON = { card: "card-outline", address: "home-outline", note: "document-text-outline" } as const;
 
   const count = entries?.length ?? 0;
 
@@ -260,15 +299,32 @@ export default function VaultScreen() {
         >
           <BrutalChip
             label="All"
-            selected={!activeCategory}
-            onPress={() => setCategory(null)}
+            selected={!activeCategory && !kindFilter}
+            onPress={() => {
+              setCategory(null);
+              setKindFilter(null);
+            }}
           />
+          {(["card", "address", "note"] as const).map((k) => (
+            <BrutalChip
+              key={k}
+              label={k === "note" ? "Notes" : `${KIND_LABELS[k]}s`}
+              selected={kindFilter === k}
+              onPress={() => {
+                setKindFilter(kindFilter === k ? null : k);
+                setCategory(null);
+              }}
+            />
+          ))}
           {categories.map((c) => (
             <BrutalChip
               key={c}
               label={c}
               selected={activeCategory === c}
-              onPress={() => setCategory(c)}
+              onPress={() => {
+                setCategory(c);
+                setKindFilter(null);
+              }}
             />
           ))}
         </ScrollView>
@@ -284,7 +340,7 @@ export default function VaultScreen() {
             Nothing here yet
           </Text>
           <Text style={[styles.emptyBody, { color: colors.subtext }]}>
-            Add a login to see it in this list.
+            {kindFilter ? `Tap Add to save a ${KIND_LABELS[kindFilter].toLowerCase()}.` : "Add a login to see it in this list."}
           </Text>
         </View>
       ) : (
@@ -295,6 +351,32 @@ export default function VaultScreen() {
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
           renderItem={({ item }) => {
+            if (item.kind) {
+              const locked = !!item.requirePin;
+              return (
+                <NeoBrutalCard onPress={() => openEntry(item)}>
+                  <View style={styles.cardInner}>
+                    <View style={[styles.kindBadge, { borderColor: colors.border, backgroundColor: colors.surface }]}>
+                      <Ionicons name={KIND_ICON[item.kind]} size={22} color={colors.text} />
+                    </View>
+                    <View style={styles.cardText}>
+                      <View style={styles.titleRow}>
+                        <Text style={[styles.platform, { color: colors.text }]} numberOfLines={1}>
+                          {item.platform}
+                        </Text>
+                        {locked && (
+                          <Ionicons name="lock-closed" size={15} color={colors.subtext} accessibilityLabel="Protected. PIN required." />
+                        )}
+                      </View>
+                      <Text style={[styles.username, { color: colors.subtext }]} numberOfLines={1}>
+                        {locked ? `${KIND_LABELS[item.kind]} · PIN required` : itemSummary(item)}
+                      </Text>
+                    </View>
+                    <BrutalIconButton icon="copy-outline" label={`Copy from ${item.platform}`} onPress={() => startCopy(item)} />
+                  </View>
+                </NeoBrutalCard>
+              );
+            }
             const platformColor = platforms.find(
               (p) => p.name === item.platform,
             )?.color;
@@ -374,10 +456,8 @@ export default function VaultScreen() {
           radius={16}
           offset={4}
           backgroundColor={colors.accent}
-          accessibilityLabel="Add entry"
-          onPress={() =>
-            router.push({ pathname: "/entry/[id]", params: { id: "new" } })
-          }
+          accessibilityLabel="Add a login, card, address or note"
+          onPress={() => setAddOpen(true)}
           style={styles.fabInner}
         >
           <Ionicons name="add" size={22} color={colors.accentText} />
@@ -393,6 +473,12 @@ export default function VaultScreen() {
         message={copyEntry?.platform}
         options={copyOptions}
         onDismiss={() => setCopyEntry(null)}
+      />
+      <AppDialog
+        visible={addOpen}
+        title="Add to your vault"
+        options={addOptions}
+        onDismiss={() => setAddOpen(false)}
       />
     </SafeAreaView>
   );
@@ -470,6 +556,14 @@ const styles = StyleSheet.create({
   cardText: {
     flex: 1,
     gap: 2,
+  },
+  kindBadge: {
+    width: 44,
+    height: 44,
+    borderRadius: 12,
+    borderWidth: BORDER_WIDTH,
+    alignItems: "center",
+    justifyContent: "center",
   },
   titleRow: {
     flexDirection: "row",

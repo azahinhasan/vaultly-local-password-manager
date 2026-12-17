@@ -12,6 +12,7 @@ import { planImport } from "../../utils/import-merge.ts";
 import { removeDuplicates } from "../../utils/sync-merge.ts";
 import { carryHistory } from "../../utils/password-history.ts";
 import { lookalikeOf, registrable } from "../../utils/phishing.ts";
+import { itemSummary } from "../../utils/vault-items.ts";
 import { buildRegistry, mainPinVictims, type Registry } from "../../utils/self-destruct-policy.ts";
 import { loginsFromBrowserCsv } from "./csv.ts";
 import { DEFAULT_LOCK, keepUntil, lockOption } from "./lock.ts";
@@ -61,6 +62,8 @@ const PAGE_ALLOWED = new Set([
   "neverSave",
   "phishCheck",
   "trustSite",
+  "itemsFor",
+  "fillItem",
 ]);
 
 type Sender = chrome.runtime.MessageSender;
@@ -608,6 +611,33 @@ async function handle(msg: Record<string, any>, sender: Sender): Promise<unknown
       const url = pageUrl(sender);
       const real = await lookalikeFor(url, await getKey(false)); // a check isn't "use": no idle reset
       return real ? { lookalike: real, site: registrable(new URL(url).hostname).domain } : {};
+    }
+
+    // Cards and addresses for a checkout form. Cards only on https pages; never on
+    // a suspected fake site; protected items only through the popup.
+    case "itemsFor": {
+      const key = await getKey();
+      if (!key) return { locked: true };
+      const url = pageUrl(sender);
+      const kind = msg.kind === "card" ? "card" : "address";
+      if (kind === "card" && !url.startsWith("https:")) return { insecure: true };
+      if (await lookalikeFor(url, key)) return { items: [] };
+      const items = (await load(key))
+        .filter((e) => e.kind === kind && !e.requirePin)
+        .map((e) => ({ id: e.id, label: e.platform, sub: itemSummary(e) }));
+      return { items };
+    }
+
+    case "fillItem": {
+      const key = await getKey();
+      if (!key) throw new Error("Vaultly is locked.");
+      const url = pageUrl(sender);
+      const e = (await load(key)).find((x) => x.id === msg.id);
+      // Re-checked here: the page only names an id, it can't choose what it gets.
+      if (!e || e.requirePin || (e.kind !== "card" && e.kind !== "address")) throw new Error("Not available here.");
+      if (e.kind === "card" && !url.startsWith("https:")) throw new Error("Cards are only filled on https pages.");
+      if (await lookalikeFor(url, key)) throw new Error("Not filled on a suspected fake site.");
+      return e.kind === "card" ? { card: e.card } : { address: e.address };
     }
 
     case "trustSite": {

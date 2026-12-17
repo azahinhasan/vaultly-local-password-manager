@@ -16,6 +16,18 @@ import {
 import { send } from "./send.ts";
 import { makeEntryPin, type Entry } from "./vault.ts";
 import type { PasswordChange } from "../../utils/password-history.ts";
+import {
+  ADDRESS_FIELDS,
+  addressText,
+  cardBrand,
+  formatCardNumber,
+  itemSummary,
+  KIND_LABELS,
+  luhnValid,
+  validExpiry,
+  type AddressData,
+  type ItemKind,
+} from "../../utils/vault-items.ts";
 import { changePasswordUrl, passwordHealth, passwordSince } from "../../utils/password-health.ts";
 import { countInRange, splitHash } from "../../utils/pwned-range.ts";
 
@@ -341,8 +353,13 @@ const unlockEntry = (e: Entry) =>
           ).ok,
       );
 
+// Which tab the list shows; kept while the popup is open.
+let listKind: ItemKind | "login" = "login";
+const TAB_LABELS: Record<ItemKind | "login", string> = { login: "Logins", card: "Cards", address: "Addresses", note: "Notes" };
+
 async function listView(message = "") {
-  const { entries } = await send<{ entries: Entry[] }>({ type: "list" });
+  const { entries: everything } = await send<{ entries: Entry[] }>({ type: "list" });
+  const entries = everything.filter((e) => (e.kind ?? "login") === listKind);
   const tab = await activeTab();
   const url = tab?.url && /^https?:/.test(tab.url) ? tab.url : null;
   // Logins for the open site first.
@@ -356,7 +373,7 @@ async function listView(message = "") {
 
   const search = h("input", {
     type: "search",
-    placeholder: `Search ${entries.length} logins`,
+    placeholder: `Search ${entries.length} ${TAB_LABELS[listKind].toLowerCase()}`,
   });
   const list = h("div", { class: "list" });
 
@@ -389,7 +406,22 @@ async function listView(message = "") {
     else status.textContent = `${label} copied`;
   };
   const open = async (e: Entry) =>
-    (await unlockEntry(e)) ? editView(e) : listView();
+    (await unlockEntry(e)) ? (e.kind ? itemView(e, e.kind) : editView(e)) : listView();
+
+  const tabs = h(
+    "div",
+    { class: "tabs" },
+    ...(["login", "card", "address", "note"] as const).map((k) => {
+      const count = everything.filter((e) => (e.kind ?? "login") === k).length;
+      const b = h("button", { class: "tab", textContent: count ? `${TAB_LABELS[k]} ${count}` : TAB_LABELS[k] });
+      b.setAttribute("aria-selected", String(k === listKind));
+      b.onclick = () => {
+        listKind = k;
+        void listView();
+      };
+      return b;
+    }),
+  );
 
   const render = () => {
     const q = search.value.trim().toLowerCase();
@@ -402,6 +434,26 @@ async function listView(message = "") {
     );
     list.replaceChildren(
       ...shown.map((e) => {
+        if (e.kind) {
+          // Lists show the brand and last 4 digits only; the number is copied, never shown here.
+          const copyBtn =
+            e.kind === "card" && e.card
+              ? h("button", { class: "mini", textContent: "Number", title: "Copy card number", onclick: () => copy(e, "Card number", e.card!.number) })
+              : e.kind === "address" && e.address
+                ? h("button", { class: "mini", textContent: "Copy", title: "Copy the address", onclick: () => copy(e, "Address", addressText(e.address!)) })
+                : null;
+          return h(
+            "div",
+            { class: "entry" },
+            h(
+              "button",
+              { class: "entry-main", onclick: () => open(e) },
+              h("b", {}, h("span", { class: "secret" }, e.platform)),
+              h("span", { class: e.requirePin ? "" : "secret" }, e.requirePin ? "🔒 Protected · PIN required" : itemSummary(e), e.noSync ? " · not synced" : ""),
+            ),
+            copyBtn,
+          );
+        }
         const login = loginOf(e);
         const sub = e.requirePin
           ? "🔒 Protected · PIN required"
@@ -447,7 +499,9 @@ async function listView(message = "") {
             { class: "hint" },
             entries.length
               ? "No matches."
-              : "No logins yet. Add one, or import from your browser in Settings.",
+              : listKind === "login"
+                ? "No logins yet. Add one, or import from your browser in Settings."
+                : `No ${TAB_LABELS[listKind].toLowerCase()} yet. Press + to add one.`,
           ),
     );
   };
@@ -459,7 +513,9 @@ async function listView(message = "") {
       "div",
       { class: "top" },
       h("h1", {}, "Vaultly"),
-      iconButton(ICONS.add, "Add a login", () => editView(null, url)),
+      iconButton(ICONS.add, listKind === "login" ? "Add a login" : `Add ${KIND_LABELS[listKind].toLowerCase()}`, () =>
+        listKind === "login" ? editView(null, url) : itemView(null, listKind),
+      ),
       eye,
       iconButton(ICONS.shield, "Password health", () => void healthView().catch(fail(status))),
       iconButton(
@@ -473,9 +529,125 @@ async function listView(message = "") {
         () => void send({ type: "lock" }).then(unlockView),
       ),
     ),
+    tabs,
     search,
     status,
     list,
+  );
+}
+
+/** Add or edit a card, address or secure note (opened only after its PIN, if it has one). */
+function itemView(entry: Entry | null, kind: ItemKind) {
+  const field = (label: string, input: HTMLElement) => h("label", {}, h("span", {}, label), input);
+  const title = h("input", {
+    value: entry?.platform ?? "",
+    placeholder: kind === "card" ? "e.g. Salary card" : kind === "address" ? "e.g. Home" : "e.g. Wi-Fi password",
+  });
+  const notes = h("textarea", { value: entry?.notes ?? "" });
+  if (kind === "note") notes.rows = 6;
+  const sync = checkbox(!entry?.noSync);
+  const requirePin = checkbox(!!entry?.requirePin);
+  const err = errorLine();
+
+  // ---- card ----
+  const number = h("input", { type: "password", inputMode: "numeric", autocomplete: "off", value: entry?.card ? formatCardNumber(entry.card.number) : "" });
+  number.oninput = () => (number.value = formatCardNumber(number.value));
+  const holder = h("input", { value: entry?.card?.holder ?? "", autocomplete: "off" });
+  const month = h("input", { inputMode: "numeric", maxLength: 2, placeholder: "MM", value: entry?.card?.expMonth ?? "" });
+  const year = h("input", { inputMode: "numeric", maxLength: 4, placeholder: "YYYY", value: entry?.card?.expYear ?? "" });
+  const cvv = h("input", { type: "password", inputMode: "numeric", maxLength: 4, autocomplete: "off", value: entry?.card?.cvv ?? "" });
+  const reveal = h("button", { class: "mini", textContent: "Show" });
+  reveal.onclick = () => {
+    const hidden = number.type === "password";
+    number.type = cvv.type = hidden ? "text" : "password";
+    reveal.textContent = hidden ? "Hide" : "Show";
+  };
+  if (!entry) number.type = cvv.type = "text"; // a new card is typed in the open
+
+  // ---- address ----
+  const ADDRESS_LABELS: Record<keyof AddressData, string> = {
+    fullName: "Full name", line1: "Street address", line2: "Apartment, floor", city: "City", region: "State / division",
+    postalCode: "Postal code", country: "Country", phone: "Phone", email: "Email",
+  };
+  const addressInputs = Object.fromEntries(
+    ADDRESS_FIELDS.map((k) => [k, h("input", { value: entry?.address?.[k] ?? "" })]),
+  ) as Record<keyof AddressData, HTMLInputElement>;
+
+  const save = h("button", { class: "btn primary", textContent: "Save" });
+  save.onclick = () => {
+    err.textContent = "";
+    const opt = (v: string) => v.trim() || undefined;
+    const digits = number.value.replace(/\D/g, "");
+    if (kind === "card") {
+      if (!luhnValid(digits)) return void (err.textContent = "That card number doesn't look right. Check it for typos.");
+      if (!validExpiry(month.value.trim(), year.value.trim()))
+        return void (err.textContent = "Enter a valid expiry (month 1-12) that hasn't passed.");
+      if (cvv.value && !/^\d{3,4}$/.test(cvv.value)) return void (err.textContent = "The security code is 3 or 4 digits.");
+    } else if (kind === "address") {
+      if (!ADDRESS_FIELDS.some((k) => addressInputs[k].value.trim())) return void (err.textContent = "Fill in at least one field.");
+    } else if (!title.value.trim() || !notes.value.trim()) {
+      return void (err.textContent = "A secure note needs a title and some text.");
+    }
+    const y = year.value.trim();
+    const address = Object.fromEntries(ADDRESS_FIELDS.flatMap((k) => (opt(addressInputs[k].value) ? [[k, opt(addressInputs[k].value)]] : [])));
+    const updated: Entry = {
+      ...(entry ?? {}),
+      id: entry?.id ?? crypto.randomUUID(),
+      kind,
+      platform:
+        opt(title.value) ?? (kind === "card" ? cardBrand(digits) : kind === "address" ? (address.fullName ?? "Address") : ""),
+      password: "",
+      notes: opt(notes.value),
+      card:
+        kind === "card"
+          ? {
+              number: digits,
+              holder: opt(holder.value),
+              expMonth: opt(month.value)?.padStart(2, "0"),
+              expYear: y ? (y.length === 2 ? `20${y}` : y) : undefined,
+              cvv: opt(cvv.value),
+            }
+          : undefined,
+      address: kind === "address" ? address : undefined,
+      updatedAt: Date.now(),
+      noSync: sync.checked ? undefined : true,
+      requirePin: requirePin.checked || undefined,
+      customPin: requirePin.checked ? entry?.customPin : undefined,
+    };
+    send({ type: "upsert", entry: updated }).then(() => listView(), fail(err));
+  };
+
+  const del =
+    entry &&
+    h("button", {
+      class: "btn danger",
+      textContent: "Delete",
+      onclick: async () => {
+        if ((await ask(`Delete ${entry.platform}?`, { ok: "Delete", danger: true })) !== null)
+          send({ type: "remove", id: entry.id }).then(() => listView(), fail(err));
+      },
+    });
+
+  const body: (Node | string)[] =
+    kind === "card"
+      ? [
+          field("Name (optional)", title),
+          h("label", {}, h("span", {}, "Card number"), h("div", { class: "pw" }, number, reveal)),
+          field("Name on card", holder),
+          h("div", { class: "pw" }, field("Expiry month", month), field("Expiry year", year), field("CVV", cvv)),
+          field("Notes", notes),
+        ]
+      : kind === "address"
+        ? [field("Name (optional)", title), ...ADDRESS_FIELDS.map((k) => field(ADDRESS_LABELS[k], addressInputs[k])), field("Notes", notes)]
+        : [field("Title", title), field("Note", notes)];
+
+  show(
+    h("h1", {}, entry ? KIND_LABELS[kind] : `Add ${KIND_LABELS[kind].toLowerCase()}`),
+    ...body,
+    option(sync, "Sync with my phone", "Off: stays only in this browser."),
+    option(requirePin, "Require PIN to view or use", "Asks for the master password (or its own PIN) before opening or filling it."),
+    err,
+    h("div", { class: "actions" }, save, h("button", { class: "btn", textContent: "Cancel", onclick: () => listView() }), del),
   );
 }
 

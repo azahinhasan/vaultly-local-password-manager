@@ -430,3 +430,49 @@ test("change-password link uses the site, else the platform's domain, never an a
   assert.equal(changePasswordUrl({ id: "2", platform: "Facebook", password: "p", website: "com.facebook.katana" }, targets), "https://facebook.com/.well-known/change-password");
   assert.equal(changePasswordUrl({ id: "3", platform: "Notes", password: "p" }, targets), null);
 });
+
+import { cardBrand, formatCardNumber, itemSummary, luhnValid, validExpiry } from "./vault-items.ts";
+
+test("cards: brand, checksum, formatting, expiry, summary never shows the number", () => {
+  assert.equal(cardBrand("4111 1111 1111 1111"), "Visa");
+  assert.equal(cardBrand("5555555555554444"), "Mastercard");
+  assert.equal(cardBrand("378282246310005"), "Amex");
+  assert.equal(luhnValid("4111 1111 1111 1111"), true);
+  assert.equal(luhnValid("4111 1111 1111 1112"), false);
+  assert.equal(formatCardNumber("378282246310005"), "3782 822463 10005");
+  const now = new Date(2026, 5, 15); // June 2026
+  assert.equal(validExpiry("06", "2026", now), true);
+  assert.equal(validExpiry("05", "26", now), false);
+  assert.equal(validExpiry("13", "2030", now), false);
+  assert.equal(validExpiry("", "", now), true);
+  const card = { kind: "card" as const, platform: "Visa", card: { number: "4111111111111111", expMonth: "8", expYear: "2027", cvv: "123" } };
+  assert.equal(itemSummary(card), "Visa · •••• 1111 · 08/27");
+  assert.ok(!itemSummary(card).includes("4111111111111111") && !itemSummary(card).includes("123"));
+  assert.equal(itemSummary({ kind: "note", platform: "Wi-Fi", notes: "secret text" }), "Secure note");
+});
+
+test("cards, addresses and notes never act as logins and only match their own kind", () => {
+  const card = { id: "c", kind: "card" as const, platform: "Facebook", password: "", website: "facebook.com", card: { number: "4111111111111111" } };
+  assert.equal(matchesTarget(card, { webDomain: "facebook.com", packageName: null }, {}), false);
+  assert.equal(sameLogin(card, { ...card, card: { number: "4111 1111 1111 1111" } }), true);
+  assert.equal(sameLogin(card, { ...card, card: { number: "5555555555554444" } }), false);
+  assert.equal(sameLogin(card, { platform: "Facebook", password: "" }), false); // a card is never a login twin
+  const n1 = { kind: "note" as const, platform: "Wi-Fi", password: "", notes: "abc" };
+  assert.equal(sameLogin(n1, { ...n1 }), true);
+  assert.equal(sameLogin(n1, { ...n1, notes: "xyz" }), false);
+  const report = passwordHealth([{ ...card, id: "c" }, { id: "n", kind: "note", platform: "N", password: "" }], 0);
+  assert.equal(report.checked, 0);
+  assert.equal(report.skippedProtected, 0);
+});
+
+test("entry check: kinds and their fields are validated", () => {
+  const base = { platform: "X", password: "" };
+  assert.equal(isValidEntryShape({ ...base, kind: "card", card: { number: "4111", cvv: "1" } }), true);
+  assert.equal(isValidEntryShape({ ...base, kind: "card", card: { cvv: "1" } }), false); // no number
+  assert.equal(isValidEntryShape({ ...base, kind: "card", card: { number: 4111 } }), false);
+  assert.equal(isValidEntryShape({ ...base, kind: "address", address: { city: "Dhaka" } }), true);
+  assert.equal(isValidEntryShape({ ...base, kind: "address", address: { city: ["x"] } }), false);
+  assert.equal(isValidEntryShape({ ...base, kind: "note" }), true);
+  assert.equal(isValidEntryShape({ ...base, kind: "rocket" }), false);
+  assert.equal(isValidEntryShape({ ...base, card: { number: "4111" } }), false); // card data on a login
+});

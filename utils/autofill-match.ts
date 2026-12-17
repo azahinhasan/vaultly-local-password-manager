@@ -13,6 +13,8 @@ export interface Targets {
 interface Matchable {
   platform: string;
   website?: string;
+  /** Cards, addresses and notes (see vault-items.ts): never offered as logins. */
+  kind?: string;
 }
 
 /** "https://www.Instagram.com/login" -> "instagram.com"; a package name passes through lowercased. */
@@ -40,6 +42,7 @@ export function matchesTarget(
   target: FillTarget,
   platformTargets: Record<string, Targets>,
 ): boolean {
+  if (entry.kind) return false;
   const host = target.webDomain ? normalizeSite(target.webDomain) : null;
   const pkg = target.packageName?.toLowerCase() ?? null;
 

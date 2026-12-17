@@ -156,3 +156,10 @@ details.danger-zone > summary > span { color: var(--error); }
 .score.fair { color: #d98a10; }
 .score.poor { color: var(--error); }
 .group-box { padding: 8px; border: 2px dashed var(--sub); border-radius: 10px; }
+
+/* Logins / Cards / Addresses / Notes */
+.tabs { display: flex; gap: 4px; }
+.tab { flex: 1; padding: 5px 4px; border: 2px solid var(--text); border-radius: 8px; background: var(--surface); color: var(--text);
+  font: 700 11px system-ui, sans-serif; cursor: pointer; white-space: nowrap; }
+.tab[aria-selected="true"] { background: var(--accent); color: var(--on-accent); }
+.tab:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }

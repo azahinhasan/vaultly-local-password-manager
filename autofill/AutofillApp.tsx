@@ -15,6 +15,7 @@ import { FieldKind, FillTarget, pickIdentifier, rankForTarget } from "@/utils/au
 import { isBiometricAllowed, isBiometricAvailable, isBiometricEnabled } from "@/utils/biometric";
 import { filterEntries, usedCategories } from "@/utils/vault-filter";
 import { loadEncryptedVault, VaultEntry } from "@/utils/vault-storage";
+import { isLogin } from "@/utils/vault-items";
 import { Ionicons } from "@expo/vector-icons";
 import { cancelAutofill, finishWithCredentials, getAutofillRequest } from "@/modules/vaultly-autofill";
 import * as Haptics from "expo-haptics";
@@ -204,13 +205,14 @@ function PickLogin({ target, kind }: { target: FillTarget; kind: FieldKind | nul
   );
 
   const categories = useMemo(
-    () => usedCategories(entries ?? [], platforms),
+    () => usedCategories((entries ?? []).filter(isLogin), platforms),
     [entries, platforms],
   );
 
   // Search/category narrow the list first; the site's own logins still come first.
   const rows = useMemo<Row[]>(() => {
-    const visible = filterEntries(entries ?? [], query, category, platforms);
+    // Only logins can fill a login form (cards/addresses/notes never appear here).
+    const visible = filterEntries((entries ?? []).filter(isLogin), query, category, platforms);
     const { matches, others } = rankForTarget(visible, target, PLATFORM_TARGETS);
     const out: Row[] = [];
     if (matches.length > 0) {

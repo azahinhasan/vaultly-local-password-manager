@@ -130,6 +130,133 @@ function setValue(input: HTMLInputElement, value: string) {
   input.dispatchEvent(new Event("change", { bubbles: true }));
 }
 
+// ---- card and address fields ----
+type Role =
+  | "ccNumber" | "ccName" | "ccExp" | "ccExpMonth" | "ccExpYear" | "ccCsc"
+  | "name" | "givenName" | "familyName" | "line1" | "line2" | "city" | "region" | "postal" | "country" | "tel" | "email";
+type Field = HTMLInputElement | HTMLSelectElement;
+
+const AUTOCOMPLETE_ROLES: Record<string, Role> = {
+  "cc-number": "ccNumber", "cc-name": "ccName", "cc-exp": "ccExp", "cc-exp-month": "ccExpMonth", "cc-exp-year": "ccExpYear",
+  "cc-csc": "ccCsc", name: "name", "given-name": "givenName", "family-name": "familyName", "street-address": "line1",
+  "address-line1": "line1", "address-line2": "line2", "address-level2": "city", "address-level1": "region",
+  "postal-code": "postal", country: "country", "country-name": "country", tel: "tel", email: "email",
+};
+// By name/id/label when the page gives no autocomplete hint. Name, phone and
+// email are left out on purpose: they'd also match login forms.
+const NAME_ROLES: [RegExp, Role][] = [
+  [/card.?num|cc.?num|cardnumber|acct.?num/i, "ccNumber"],
+  [/cvv|cvc|csc|security.?code|card.?code/i, "ccCsc"],
+  [/exp.{0,8}month|cc.?month|expmonth/i, "ccExpMonth"],
+  [/exp.{0,8}year|cc.?year|expyear/i, "ccExpYear"],
+  [/expir|exp.?date|mm.?.?yy/i, "ccExp"],
+  [/name.?on.?card|card.?holder|cc.?name|holder.?name/i, "ccName"],
+  [/address.?(line)?.?2|apartment|suite|\bapt\b/i, "line2"],
+  [/street|address.?(line)?.?1|^address$|addr1/i, "line1"],
+  [/city|town|locality/i, "city"],
+  [/zip|postal|postcode/i, "postal"],
+  [/\bstate\b|province|region|division|county/i, "region"],
+  [/country/i, "country"],
+];
+const CARD_ROLES = new Set<Role>(["ccNumber", "ccName", "ccExp", "ccExpMonth", "ccExpYear", "ccCsc"]);
+const ADDRESS_CORE = new Set<Role>(["line1", "line2", "city", "region", "postal", "country"]);
+
+function roleOf(f: Field): Role | null {
+  if (f instanceof HTMLInputElement && (f.type === "password" || f.type === "hidden")) return null;
+  const tokens = (f.getAttribute("autocomplete") ?? "").toLowerCase().split(/\s+/);
+  for (const t of tokens.reverse()) if (AUTOCOMPLETE_ROLES[t]) return AUTOCOMPLETE_ROLES[t];
+  const label = `${f.name} ${f.id} ${f.getAttribute("placeholder") ?? ""} ${f.getAttribute("aria-label") ?? ""}`;
+  return NAME_ROLES.find(([re]) => re.test(label))?.[1] ?? null;
+}
+
+/** What a focused field asks for: a card, an address, or neither. */
+function itemKindFor(f: Field): "card" | "address" | null {
+  const role = roleOf(f);
+  if (!role) return null;
+  if (CARD_ROLES.has(role)) return "card";
+  if (ADDRESS_CORE.has(role)) return "address";
+  // Name/phone/email count as address fields only in a form that also asks for an address.
+  const scope = scopeOf(f);
+  const others = [...scope.querySelectorAll<Field>("input, select")].map(roleOf);
+  return others.some((r) => r && ADDRESS_CORE.has(r)) ? "address" : null;
+}
+
+function setSelect(sel: HTMLSelectElement, wanted: string[]): void {
+  const w = wanted.filter(Boolean).map((v) => v.toLowerCase());
+  const opt = [...sel.options].find((o) => w.includes(o.value.toLowerCase()) || w.includes(o.text.trim().toLowerCase()));
+  if (!opt) return;
+  sel.value = opt.value;
+  sel.dispatchEvent(new Event("input", { bubbles: true }));
+  sel.dispatchEvent(new Event("change", { bubbles: true }));
+}
+
+function setField(f: Field, value: string, selectChoices: string[] = [value]) {
+  if (!value) return;
+  if (f instanceof HTMLSelectElement) setSelect(f, selectChoices);
+  else setValue(f, value);
+}
+
+interface CardFill { number: string; holder?: string; expMonth?: string; expYear?: string; cvv?: string }
+type AddressFill = Partial<Record<"fullName" | "line1" | "line2" | "city" | "region" | "postalCode" | "country" | "phone" | "email", string>>;
+
+/** Fills only visible fields in the same form: hidden ones are a known trick to harvest card data. */
+function fillItemFields(from: Field, data: { card?: CardFill; address?: AddressFill }) {
+  const fields = [...scopeOf(from).querySelectorAll<Field>("input, select")].filter((f) => visible(f) && !f.disabled);
+  const c = data.card;
+  const a = data.address;
+  for (const f of fields) {
+    const role = roleOf(f);
+    if (c && role && CARD_ROLES.has(role)) {
+      const mm = (c.expMonth ?? "").padStart(2, "0");
+      const yyyy = c.expYear ?? "";
+      if (role === "ccNumber") setField(f, c.number);
+      else if (role === "ccName") setField(f, c.holder ?? "");
+      else if (role === "ccCsc") setField(f, c.cvv ?? "");
+      else if (role === "ccExpMonth") setField(f, mm, [mm, String(Number(mm))]);
+      else if (role === "ccExpYear") {
+        const short = f instanceof HTMLInputElement && (f.maxLength === 2 || /^yy$/i.test(f.placeholder));
+        setField(f, short ? yyyy.slice(-2) : yyyy, [yyyy, yyyy.slice(-2)]);
+      } else if (role === "ccExp" && mm && yyyy) {
+        const long = f instanceof HTMLInputElement && /yyyy/i.test(f.placeholder);
+        setField(f, `${mm}/${long ? yyyy : yyyy.slice(-2)}`);
+      }
+    }
+    if (a && role && !CARD_ROLES.has(role)) {
+      const [first, ...rest] = (a.fullName ?? "").split(" ");
+      const value: Partial<Record<Role, string | undefined>> = {
+        name: a.fullName, givenName: first, familyName: rest.join(" "), line1: a.line1, line2: a.line2, city: a.city,
+        region: a.region, postal: a.postalCode, country: a.country, tel: a.phone, email: a.email,
+      };
+      setField(f, value[role] ?? "");
+    }
+  }
+}
+
+async function showItemDrop(field: HTMLInputElement, kind: "card" | "address") {
+  const res = await send<{ locked?: boolean; insecure?: boolean; items?: { id: string; label: string; sub: string }[] }>({
+    type: "itemsFor",
+    kind,
+  }).catch(() => null);
+  if (!res || document.activeElement !== field) return;
+  drop.replaceChildren();
+  if (res.locked) drop.append(el("div", "note", "Vaultly is locked. Click the Vaultly icon in the toolbar to unlock."));
+  else if (res.insecure) drop.append(el("div", "note", "Vaultly only fills cards on secure (https) pages."));
+  else if (res.items?.length) {
+    for (const item of res.items) {
+      const row = el("button", "row");
+      row.append(el("b", "", item.label), el("span", "", item.sub));
+      row.addEventListener("pointerdown", (e) => e.preventDefault()); // keep focus in the field
+      row.addEventListener("click", async () => {
+        hideDrop();
+        const data = await send<{ card?: CardFill; address?: AddressFill }>({ type: "fillItem", id: item.id }).catch(() => null);
+        if (data) fillItemFields(field, data);
+      });
+      drop.append(row);
+    }
+  } else return hideDrop();
+  placeDrop(field);
+}
+
 // ---- fill dropdown ----
 let anchor: HTMLInputElement | null = null;
 const hideDrop = () => {
@@ -265,6 +392,8 @@ function maybeShow(f: EventTarget | null) {
     void checkFakeSite();
     return void showDrop(f);
   }
+  const itemKind = itemKindFor(f);
+  if (itemKind) return void showItemDrop(f, itemKind);
   if (!ID_TYPES.includes(f.type)) return;
   // A username field: the one before a password field, or (two-step logins) one named like a login.
   const pw = passwordIn(scopeOf(f));

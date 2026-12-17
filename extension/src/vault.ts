@@ -4,6 +4,7 @@
 // against someone who copies the browser profile.
 
 import type { PasswordChange } from "../../utils/password-history.ts";
+import type { AddressData, CardData, ItemKind } from "../../utils/vault-items.ts";
 
 export interface Entry {
   id: string;
@@ -28,6 +29,10 @@ export interface Entry {
   deleteAfterWrong?: number;
   /** Earlier passwords, newest first (see password-history.ts). */
   history?: PasswordChange[];
+  /** Set for cards, addresses and secure notes (password is then ""); unset for logins. */
+  kind?: ItemKind;
+  card?: CardData;
+  address?: AddressData;
 }
 
 const hex = (bytes: Uint8Array) => [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");

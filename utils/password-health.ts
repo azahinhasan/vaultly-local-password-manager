@@ -14,6 +14,7 @@ export interface HealthEntry {
   requirePin?: boolean;
   updatedAt?: number;
   history?: PasswordChange[];
+  kind?: string;
 }
 
 export interface HealthReport<T> {
@@ -37,7 +38,7 @@ export const passwordSince = (e: HealthEntry): number | undefined => e.history?.
  * `breached` (ids) comes from the online check, when it has been run.
  */
 export function passwordHealth<T extends HealthEntry>(entries: T[], now: number, breached: Set<string> = new Set()): HealthReport<T> {
-  const open = entries.filter((e) => !e.requirePin && e.password);
+  const open = entries.filter((e) => !e.kind && !e.requirePin && e.password);
   const weak = open.filter((e) => passwordStrength(e.password) <= 2);
   const byPassword = new Map<string, T[]>();
   for (const e of open) byPassword.set(e.password, [...(byPassword.get(e.password) ?? []), e]);
@@ -51,7 +52,7 @@ export function passwordHealth<T extends HealthEntry>(entries: T[], now: number,
   const okCount = open.filter((e) => !bad.has(e.id)).length;
   return {
     checked: open.length,
-    skippedProtected: entries.length - open.length,
+    skippedProtected: entries.filter((e) => !e.kind && e.requirePin).length,
     weak,
     reused,
     old,
