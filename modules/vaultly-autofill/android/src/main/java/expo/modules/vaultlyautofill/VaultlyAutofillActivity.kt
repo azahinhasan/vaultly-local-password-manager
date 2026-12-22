@@ -4,7 +4,6 @@ import android.content.Intent
 import android.os.Build
 import android.os.Bundle
 import android.service.autofill.Dataset
-import android.util.Log
 import android.view.autofill.AutofillId
 import android.view.autofill.AutofillManager
 import android.view.autofill.AutofillValue
@@ -53,13 +52,11 @@ class VaultlyAutofillActivity : ReactActivity() {
     usernameId = intent.getParcelableExtra(EXTRA_USERNAME_ID)
     @Suppress("DEPRECATION")
     passwordId = intent.getParcelableExtra(EXTRA_PASSWORD_ID)
-    Log.d(VaultlyAutofillService.TAG, "activity created pkg=$targetPackage domain=$targetDomain user=$usernameId pass=$passwordId")
     // null: never restore a previous state (it could hold a decrypted vault).
     super.onCreate(null)
   }
 
   fun finishWithCredentials(username: String, password: String) {
-    Log.d(VaultlyAutofillService.TAG, "finish: userId=$usernameId passId=$passwordId usernameLen=${username.length} passwordLen=${password.length}")
     val presentation = RemoteViews(packageName, android.R.layout.simple_list_item_1).apply {
       setTextViewText(android.R.id.text1, "Vaultly")
     }

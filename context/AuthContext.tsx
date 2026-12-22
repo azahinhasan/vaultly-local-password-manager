@@ -109,7 +109,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         storedLockedUntil ? parseInt(storedLockedUntil, 10) : null,
       );
     } catch (error) {
-      console.error("Error checking PIN setup:", error);
+      if (__DEV__) console.error("Error checking PIN setup:", error);
     } finally {
       setIsLoading(false);
     }
@@ -140,7 +140,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setIsPinSetup(true);
       setIsAuthenticated(true);
     } catch (error) {
-      console.error("Error setting up PIN:", error);
+      if (__DEV__) console.error("Error setting up PIN:", error);
       throw error;
     }
   };
@@ -197,7 +197,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       return { success: false, lockedUntil: nextLockedUntil };
     } catch (error) {
-      console.error("Error unlocking with PIN:", error);
+      if (__DEV__) console.error("Error unlocking with PIN:", error);
       return { success: false, lockedUntil: null };
     }
   };
@@ -279,7 +279,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       return { success: true };
     } catch (error) {
-      console.error("Error changing PIN:", error);
+      if (__DEV__) console.error("Error changing PIN:", error);
       return {
         success: false,
         error: error instanceof Error ? error.message : "Failed to change PIN.",

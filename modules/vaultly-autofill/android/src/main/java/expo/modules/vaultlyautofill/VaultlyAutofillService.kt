@@ -14,7 +14,6 @@ import android.service.autofill.SaveCallback
 import android.service.autofill.SaveInfo
 import android.service.autofill.SaveRequest
 import android.text.InputType
-import android.util.Log
 import android.view.autofill.AutofillId
 import android.widget.RemoteViews
 import androidx.annotation.RequiresApi
@@ -42,7 +41,6 @@ class VaultlyAutofillService : AutofillService() {
     }
 
     val parsed = FieldParser().parse(structure)
-    Log.d(TAG, "fill request pkg=${parsed.packageName} domain=${parsed.webDomain} user=${parsed.usernameId} pass=${parsed.passwordId}")
     // Nothing to fill, or it's our own app (the PIN screen must not autofill).
     if ((parsed.usernameId == null && parsed.passwordId == null) || parsed.packageName == packageName) {
       callback.onSuccess(null)
@@ -100,7 +98,6 @@ class VaultlyAutofillService : AutofillService() {
       callback.onSuccess()
       return
     }
-    Log.d(TAG, "save request pkg=${parsed.packageName} domain=${parsed.webDomain} hasUser=${!parsed.usernameText.isNullOrEmpty()}")
 
     // The vault is locked, so hand the values to the unlock screen, which
     // stores them once you authenticate. Needs API 28; older phones skip it.
@@ -128,7 +125,6 @@ class VaultlyAutofillService : AutofillService() {
   companion object {
     private const val REQUEST_CODE = 4217
     private const val SAVE_REQUEST_CODE = 4218
-    const val TAG = "VaultlyAutofill"
   }
 }
 
