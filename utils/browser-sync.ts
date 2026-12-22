@@ -141,7 +141,7 @@ export function allowSyncNow() {
 
 export function startPairing() {
   pairing = { stage: "waiting", expires: Date.now() + PAIRING_MS, ...newKeyPair(random) };
-  refresh();
+  refresh({ error: "" });
 }
 
 export function cancelPairing() {
@@ -206,12 +206,19 @@ async function answer(path: string, raw: string, vaultKey: Uint8Array): Promise<
       return fail(403, "On your phone, open Settings → Browser sync and tap Pair a browser.");
     }
     if (typeof req.commit !== "string") return fail(400, "bad request");
+    // One commit per pairing. Accepting a second would let someone who saw this phone's
+    // public key try keys until the 6-digit codes match, defeating the commit.
+    if (pairing.commit) {
+      pairing = { stage: "idle" };
+      refresh({ error: "Another device tried to pair at the same time, so pairing was stopped. Tap Pair a browser to try again." });
+      return fail(409, "Pairing was interrupted. On your phone, tap Pair a browser again.");
+    }
     pairing = { ...pairing, commit: req.commit, name: String(req.name ?? "Browser").slice(0, 60) };
     return { status: 200, body: { phonePublic: bytesToHex(pairing.publicKey), phoneId: await phoneId() } };
   }
 
   if (path === "/pair/finish") {
-    if (pairing.stage !== "waiting" || !pairing.commit || typeof req.browserPublic !== "string") {
+    if (pairing.stage !== "waiting" || Date.now() > pairing.expires || !pairing.commit || typeof req.browserPublic !== "string") {
       return fail(403, "Start pairing again.");
     }
     const browserPublic = hexToBytes(req.browserPublic);
