@@ -603,3 +603,16 @@ test("emergency kit: backups open only with their code", () => {
   assert.ok(!backupDue(10 * day, 3, 20 * day));
   assert.ok(backupDue(10 * day, 3, 41 * day));
 });
+
+test("duplicate search by key: same answers, items without a key never merge", () => {
+  const blank = { id: "c1", kind: "card" as const, platform: "Card", password: "", card: { number: "" } };
+  const { entries } = removeDuplicates([blank, { ...blank, id: "c2" }], 50);
+  assert.equal(entries.length, 2); // no number: can't tell they're the same card
+  assert.equal(planImport([blank], [{ ...blank, id: "c3" }]).toAdd.length, 1);
+  const a: SyncEntry = { id: "a", platform: "Epic Games", email: "A@x.com", password: "1", updatedAt: 1 };
+  const b: SyncEntry = { id: "b", platform: "epicgames", username: "a@x.com ", password: "2", updatedAt: 2 };
+  const c = { id: "c", platform: "Epic-Games", email: "a@x.com", password: "3", updatedAt: 3, noSync: true };
+  const r = removeDuplicates<SyncEntry>([a, b, c], 50);
+  assert.deepEqual(r.entries.map((e) => e.id), ["b", "c"]); // newest synced copy kept; noSync left alone
+  assert.equal(planImport([a], [b, { ...b, id: "d" }]).duplicates, 2);
+});

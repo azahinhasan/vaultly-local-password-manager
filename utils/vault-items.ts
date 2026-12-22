@@ -123,13 +123,15 @@ export const addressText = (a: AddressData) =>
     .filter(Boolean)
     .join("\n");
 
-/** Two items are the same thing saved twice. */
-export function sameItem(a: Item, b: Item): boolean {
-  if (a.kind !== b.kind) return false;
-  if (a.kind === "card") return !!digits(a.card?.number) && digits(a.card?.number) === digits(b.card?.number);
+/**
+ * Equal keys = the same thing saved twice. A card without a number has no key,
+ * so it never matches anything.
+ */
+export function itemKey(a: Item): string | null {
   const norm = (v?: string) => (v ?? "").trim().toLowerCase().replace(/\s+/g, " ");
-  if (a.kind === "address") return ADDRESS_FIELDS.every((f) => norm(a.address?.[f]) === norm(b.address?.[f]));
-  return norm(a.platform) === norm(b.platform) && norm(a.notes) === norm(b.notes);
+  if (a.kind === "card") return digits(a.card?.number) ? `card\0${digits(a.card?.number)}` : null;
+  if (a.kind === "address") return ["address", ...ADDRESS_FIELDS.map((f) => norm(a.address?.[f]))].join("\0");
+  return `${a.kind}\0${norm(a.platform)}\0${norm(a.notes)}`;
 }
 
 const strings = (v: unknown, required: string[] = []) =>

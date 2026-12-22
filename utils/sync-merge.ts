@@ -1,6 +1,6 @@
 // Merging logins between the phone and the browser. Shared by the app and the
 // extension (no React Native imports).
-import { sameLogin } from "./import-merge.ts";
+import { loginKey } from "./import-merge.ts";
 import { absorbHistory, type PasswordChange } from "./password-history.ts";
 import type { TotpConfig } from "./totp.ts";
 
@@ -66,9 +66,12 @@ export function mergeTombstones(a: Tombstone[], b: Tombstone[]): Tombstone[] {
 export function removeDuplicates<T extends SyncEntry>(entries: T[], now: number = Date.now()) {
   const kept: T[] = [];
   const removed: T[] = [];
+  const at = new Map<string, number>(); // loginKey -> its place in kept (synced logins only)
   for (const e of entries) {
-    const i = e.noSync ? -1 : kept.findIndex((k) => !k.noSync && sameLogin(k, e));
-    if (i < 0) {
+    const key = e.noSync ? null : loginKey(e);
+    const i = key === null ? undefined : at.get(key);
+    if (i === undefined) {
+      if (key !== null) at.set(key, kept.length);
       kept.push(e);
       continue;
     }

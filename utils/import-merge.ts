@@ -1,6 +1,6 @@
 // Import rules shared by the app and the browser extension (no React Native imports).
 
-import { sameItem, type AddressData, type CardData, type ItemKind } from "./vault-items.ts";
+import { itemKey, type AddressData, type CardData, type ItemKind } from "./vault-items.ts";
 
 interface Login {
   kind?: ItemKind;
@@ -37,23 +37,33 @@ const ids = (l: Login) =>
  * comparing the password.
  */
 export function sameLogin(a: Login, b: Login): boolean {
-  // Cards, addresses and notes have their own rule; they never equal a login.
-  if (a.kind || b.kind) return sameItem(a, b);
-  if (platformKey(a.platform) !== platformKey(b.platform)) return false;
-  const idA = ids(a);
-  if (idA !== ids(b)) return false;
-  return idA !== "" || a.password === b.password;
+  const key = loginKey(a);
+  return key !== null && key === loginKey(b);
+}
+
+/**
+ * sameLogin as a key, so duplicates are found with a lookup instead of comparing
+ * every pair (thousands of logins on every sync). Cards, addresses and notes
+ * have their own rule (itemKey) and never equal a login.
+ */
+export function loginKey(l: Login): string | null {
+  if (l.kind) return itemKey(l);
+  const id = ids(l);
+  return `login\0${platformKey(l.platform)}\0${id}${id ? "" : `\0${l.password}`}`;
 }
 
 /** Splits imported logins into new ones and ones already saved (in the vault or earlier in the file). */
 export function planImport<T extends Login>(existing: T[], incoming: T[]) {
   const toAdd: T[] = [];
   let duplicates = 0;
+  const seen = new Set(existing.map(loginKey));
   for (const login of incoming) {
-    if (existing.some((e) => sameLogin(e, login)) || toAdd.some((e) => sameLogin(e, login))) {
+    const key = loginKey(login);
+    if (key !== null && seen.has(key)) {
       duplicates++;
     } else {
       toAdd.push(login);
+      seen.add(key);
     }
   }
   return { toAdd, duplicates };
