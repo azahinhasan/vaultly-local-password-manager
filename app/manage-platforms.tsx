@@ -1,32 +1,19 @@
-import { AppDialog, AppDialogOption } from "@/components/AppDialog";
+import { AppDialog, AppDialogOption, DialogShell } from "@/components/AppDialog";
+import { Avatar, Button, Chip, Field, Icon, IconButton, Press, ScreenHeader, T } from "@/components/Bento";
 import { ColorSwatchPicker } from "@/components/ColorSwatchPicker";
-import { NeoBrutalButton } from "@/components/NeoBrutalButton";
-import { NeoBrutalCard } from "@/components/NeoBrutalCard";
-import { BrutalChip, BrutalIconButton, Monogram } from "@/components/Brutal";
 import {
   CATEGORIES,
   MAX_PLATFORM_NAME_LENGTH,
   OTHER_CATEGORY,
 } from "@/constants/platforms";
-import { BORDER_WIDTH, RADIUS } from "@/constants/theme";
+import { GAP, PAGE, RADIUS } from "@/constants/theme";
 import { useAuth } from "@/context/AuthContext";
 import { usePlatforms } from "@/context/PlatformsContext";
 import { useThemeColors } from "@/hooks/use-theme-colors";
 import { loadEncryptedVault } from "@/utils/vault-storage";
-import { Ionicons } from "@expo/vector-icons";
 import { Redirect, useRouter } from "expo-router";
 import { useState } from "react";
-import {
-  FlatList,
-  KeyboardAvoidingView,
-  Modal,
-  Platform,
-  Pressable,
-  StyleSheet,
-  Text,
-  TextInput,
-  View,
-} from "react-native";
+import { FlatList, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 interface FormState {
@@ -43,6 +30,7 @@ export default function ManagePlatformsScreen() {
     usePlatforms();
   const router = useRouter();
   const colors = useThemeColors();
+  const { height } = useWindowDimensions();
 
   const [form, setForm] = useState<FormState | null>(null);
   const [formError, setFormError] = useState("");
@@ -124,22 +112,12 @@ export default function ManagePlatformsScreen() {
   };
 
   return (
-    <SafeAreaView
-      style={[styles.container, { backgroundColor: colors.background }]}
-    >
-      <View style={styles.header}>
-        <BrutalIconButton
-          icon="chevron-back"
-          label="Back"
-          onPress={() => router.back()}
-        />
-        <Text style={[styles.title, { color: colors.text }]}>Platforms</Text>
-        <BrutalIconButton
-          icon="add"
-          label="Add platform"
-          onPress={openAddForm}
-        />
-      </View>
+    <SafeAreaView style={[styles.container, { backgroundColor: colors.bg }]}>
+      <ScreenHeader
+        title="Platforms"
+        onBack={() => router.back()}
+        right={<IconButton icon="plus" label="Add platform" onPress={openAddForm} size={26} />}
+      />
 
       <FlatList
         data={platforms}
@@ -147,108 +125,59 @@ export default function ManagePlatformsScreen() {
         contentContainerStyle={styles.list}
         showsVerticalScrollIndicator={false}
         renderItem={({ item }) => (
-          <NeoBrutalCard onPress={() => openEditForm(item.name, item.category, item.color)}>
-            <View style={styles.row}>
-              <Monogram name={item.name} color={item.color} size={34} />
-              <Text style={[styles.rowLabel, { color: colors.text }]}>
-                {item.name}
-              </Text>
-              <Text style={[styles.rowCategory, { color: colors.subtext }]}>
-                {item.category}
-              </Text>
-              <Ionicons name="chevron-forward" size={18} color={colors.subtext} />
-            </View>
-          </NeoBrutalCard>
+          <Press
+            onPress={() => openEditForm(item.name, item.category, item.color)}
+            accessibilityLabel={`${item.name}, ${item.category}`}
+            style={[styles.row, { backgroundColor: colors.surface }]}
+          >
+            <Avatar name={item.name} color={item.color} size={40} />
+            <T type="row" style={styles.flex} numberOfLines={1}>
+              {item.name}
+            </T>
+            <T type="caption" color="muted">
+              {item.category}
+            </T>
+            <Icon name="chevron-right" size={20} />
+          </Press>
         )}
       />
 
-      <Modal
-        visible={form !== null}
-        transparent
-        animationType="fade"
-        onRequestClose={closeForm}
-      >
-        <KeyboardAvoidingView
-          style={styles.modalKeyboardAvoiding}
-          behavior={Platform.OS === "ios" ? "padding" : "height"}
+      <DialogShell visible={form !== null} onDismiss={closeForm}>
+        <ScrollView
+          style={{ flexGrow: 0, maxHeight: height * 0.75 }}
+          contentContainerStyle={styles.form}
+          keyboardShouldPersistTaps="handled"
         >
-          <Pressable style={styles.backdrop} onPress={closeForm}>
-            <NeoBrutalCard>
-              <View style={styles.formContent}>
-                <Text style={[styles.formTitle, { color: colors.text }]}>
-                  {form?.mode === "add" ? "Add Platform" : "Edit Platform"}
-                </Text>
-
-                <TextInput
-                  style={[
-                    styles.input,
-                    {
-                      color: colors.text,
-                      borderColor: colors.border,
-                      backgroundColor: colors.surface,
-                    },
-                  ]}
-                  value={form?.name ?? ""}
-                  onChangeText={(name) =>
-                    setForm((prev) => (prev ? { ...prev, name } : prev))
-                  }
-                  placeholder="Platform name"
-                  placeholderTextColor={colors.subtext}
-                  maxLength={MAX_PLATFORM_NAME_LENGTH}
-                  autoFocus
-                />
-
-                <View style={styles.categories}>
-                  {CATEGORIES.map((c) => (
-                    <BrutalChip
-                      key={c}
-                      label={c}
-                      selected={form?.category === c}
-                      onPress={() =>
-                        setForm((prev) => (prev ? { ...prev, category: c } : prev))
-                      }
-                    />
-                  ))}
-                </View>
-
-                <ColorSwatchPicker
-                  value={form?.color}
-                  onChange={(color) =>
-                    setForm((prev) => (prev ? { ...prev, color } : prev))
-                  }
-                />
-
-                {!!formError && (
-                  <Text style={[styles.error, { color: colors.error }]}>
-                    {formError}
-                  </Text>
-                )}
-
-                <NeoBrutalButton
-                  label={isSaving ? "Saving..." : "Save"}
-                  onPress={handleSaveForm}
-                  disabled={isSaving}
-                  style={styles.saveButton}
-                />
-
-                {form?.mode === "edit" && (
-                  <NeoBrutalButton
-                    label="Delete"
-                    onPress={handleDeleteRequest}
-                    variant="error"
-                  />
-                )}
-
-                <Pressable onPress={closeForm}>
-                  <Text style={[styles.cancelText, { color: colors.accent }]}>
-                    Cancel
-                  </Text>
-                </Pressable>
-              </View>
-            </NeoBrutalCard>
-          </Pressable>
-        </KeyboardAvoidingView>
-      </Modal>
+          <T type="section" accessibilityRole="header">
+            {form?.mode === "add" ? "Add Platform" : "Edit Platform"}
+          </T>
+          <Field
+            onTile
+            value={form?.name ?? ""}
+            onChangeText={(name) => setForm((prev) => (prev ? { ...prev, name } : prev))}
+            placeholder="Platform name"
+            accessibilityLabel="Platform name"
+            maxLength={MAX_PLATFORM_NAME_LENGTH}
+            autoFocus
+            error={formError}
+          />
+          <View style={styles.categories}>
+            {CATEGORIES.map((c) => (
+              <Chip
+                key={c}
+                onTile
+                label={c}
+                selected={form?.category === c}
+                onPress={() => setForm((prev) => (prev ? { ...prev, category: c } : prev))}
+              />
+            ))}
+          </View>
+          <ColorSwatchPicker value={form?.color} onChange={(color) => setForm((prev) => (prev ? { ...prev, color } : prev))} />
+          <Button label={isSaving ? "Saving..." : "Save"} onPress={handleSaveForm} disabled={isSaving} />
+          {form?.mode === "edit" && <Button label="Delete" kind="danger" onPress={handleDeleteRequest} />}
+          <Button label="Cancel" kind="plain" onPress={closeForm} />
+        </ScrollView>
+      </DialogShell>
 
       <AppDialog
         visible={dialog !== null}
@@ -262,84 +191,10 @@ export default function ManagePlatformsScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 16,
-    paddingTop: 8,
-    paddingBottom: 8,
-  },
-  title: {
-    fontSize: 22,
-    fontWeight: "900",
-  },
-  list: {
-    padding: 16,
-    gap: 14,
-  },
-  row: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    padding: 16,
-  },
-  rowCategory: {
-    fontSize: 13,
-    fontWeight: "600",
-  },
-  categories: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 8,
-  },
-  rowLabel: {
-    flex: 1,
-    fontSize: 16,
-    fontWeight: "800",
-  },
-  modalKeyboardAvoiding: {
-    flex: 1,
-  },
-  backdrop: {
-    flex: 1,
-    backgroundColor: "rgba(0, 0, 0, 0.5)",
-    justifyContent: "center",
-    padding: 32,
-  },
-  formContent: {
-    paddingHorizontal: 20,
-    paddingVertical: 22,
-    gap: 14,
-  },
-  formTitle: {
-    fontSize: 19,
-    fontWeight: "800",
-    textAlign: "center",
-  },
-  input: {
-    borderWidth: BORDER_WIDTH,
-    borderRadius: RADIUS,
-    paddingHorizontal: 14,
-    paddingVertical: 12,
-    fontSize: 16,
-    fontWeight: "600",
-  },
-  error: {
-    fontSize: 13,
-    fontWeight: "700",
-    textAlign: "center",
-  },
-  saveButton: {
-    marginTop: 4,
-  },
-  cancelText: {
-    fontSize: 15,
-    fontWeight: "800",
-    textAlign: "center",
-    marginTop: 4,
-  },
+  container: { flex: 1 },
+  flex: { flex: 1 },
+  list: { paddingHorizontal: PAGE, paddingTop: 4, paddingBottom: 24, gap: 8 },
+  row: { flexDirection: "row", alignItems: "center", gap: 12, padding: 14, borderRadius: RADIUS.tile },
+  form: { padding: 20, gap: GAP + 2 },
+  categories: { flexDirection: "row", flexWrap: "wrap", gap: 8 },
 });

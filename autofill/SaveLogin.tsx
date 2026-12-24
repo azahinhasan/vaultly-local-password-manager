@@ -1,10 +1,7 @@
-import {
-  BrutalTextField,
-  useSnackbar,
-} from "@/components/Brutal";
+import { Button, Field, Icon, IconButton, T, Tile, useSnackbar } from "@/components/Bento";
 import { KeyboardScroll } from "@/components/KeyboardScroll";
-import { NeoBrutalButton } from "@/components/NeoBrutalButton";
 import { OTHER_CATEGORY, PLATFORM_TARGETS } from "@/constants/platforms";
+import { GAP, PAGE } from "@/constants/theme";
 import { useAuth } from "@/context/AuthContext";
 import { usePinGate } from "@/hooks/use-pin-gate";
 import { verifyEntryPin } from "@/utils/entry-pin";
@@ -24,16 +21,9 @@ import {
   saveEncryptedVault,
   VaultEntry,
 } from "@/utils/vault-storage";
-import { Ionicons } from "@expo/vector-icons";
 import * as Crypto from "expo-crypto";
 import { useEffect, useMemo, useRef, useState } from "react";
-import {
-  ActivityIndicator,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { ActivityIndicator, StyleSheet, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 /**
@@ -195,11 +185,9 @@ export function SaveLogin({
 
   if (auto === null || auto === true || (!entries && !error)) {
     return (
-      <SafeAreaView style={[styles.fill, styles.center, { backgroundColor: colors.background }]}>
-        <ActivityIndicator color={colors.accent} />
-        {auto === true && (
-          <Text style={[styles.subtitle, { color: colors.subtext }]}>Saving to your vault…</Text>
-        )}
+      <SafeAreaView style={[styles.fill, styles.center, { backgroundColor: colors.bg }]}>
+        <ActivityIndicator color={colors.text} />
+        {auto === true && <T color="muted">Saving to your vault…</T>}
         {snackbar}
         {pinDialog}
       </SafeAreaView>
@@ -207,106 +195,96 @@ export function SaveLogin({
   }
 
   return (
-    <SafeAreaView style={[styles.fill, { backgroundColor: colors.background }]}>
+    <SafeAreaView style={[styles.fill, { backgroundColor: colors.bg }]}>
       <View style={styles.header}>
-        <View style={styles.headerText}>
-          <Text style={[styles.title, { color: colors.text }]}>Save login?</Text>
+        <View style={styles.fill}>
+          <T type="title" accessibilityRole="header">
+            Save login?
+          </T>
           {!!site && (
-            <Text style={[styles.subtitle, { color: colors.subtext }]} numberOfLines={1}>
+            <T type="caption" color="muted" numberOfLines={1}>
               from {site}
-            </Text>
+            </T>
           )}
         </View>
-        <Pressable onPress={cancelAutofill} accessibilityRole="button" hitSlop={12}>
-          <Text style={[styles.cancel, { color: colors.accent }]}>Not now</Text>
-        </Pressable>
+        <Button label="Not now" kind="plain" onPress={cancelAutofill} />
       </View>
 
       <KeyboardScroll contentContainerStyle={styles.form}>
         {!!existing && (
-          <View style={[styles.notice, { borderColor: colors.border, backgroundColor: colors.highlight }]}>
-            <Ionicons name="information-circle" size={20} color={colors.highlightText} />
-            <Text style={[styles.noticeText, { color: colors.highlightText }]}>
+          <Tile tone="soft" style={styles.notice}>
+            <Icon name="info" color="onSoft" />
+            <T color="onSoft" style={styles.fill}>
               {unchanged
                 ? "This login is already saved."
                 : `You already have a login for this account (${existing.platform}). Save to update its password.`}
-            </Text>
-          </View>
+            </T>
+          </Tile>
         )}
 
         {!existing && (
-          <View>
-            <Text style={[styles.label, { color: colors.text }]}>Platform</Text>
-            <BrutalTextField
-              value={platform}
-              onChangeText={setPlatform}
-              placeholder="e.g. Facebook"
-              maxLength={16}
-              autoCapitalize="words"
-            />
-          </View>
+          <Field
+            label="Platform"
+            value={platform}
+            onChangeText={setPlatform}
+            placeholder="e.g. Facebook"
+            maxLength={16}
+            autoCapitalize="words"
+          />
         )}
 
-        <View>
-          <Text style={[styles.label, { color: colors.text }]}>Username, email or phone</Text>
-          <BrutalTextField
-            value={username}
-            onChangeText={setUsername}
-            placeholder="Username, email or phone"
-            autoCapitalize="none"
-            autoCorrect={false}
-          />
-        </View>
+        <Field
+          label="Username, email or phone"
+          value={username}
+          onChangeText={setUsername}
+          placeholder="Username, email or phone"
+          autoCapitalize="none"
+          autoCorrect={false}
+        />
 
-        <View>
-          <Text style={[styles.label, { color: colors.text }]}>Password</Text>
-          <BrutalTextField
-            value={password}
-            onChangeText={setPassword}
-            secureTextEntry={!showPassword}
-            autoCapitalize="none"
-            autoCorrect={false}
-            right={
-              <Pressable
-                onPress={() => setShowPassword((v) => !v)}
-                hitSlop={8}
-                accessibilityRole="button"
-                accessibilityLabel={showPassword ? "Hide password" : "Show password"}
-              >
-                <Ionicons
-                  name={showPassword ? "eye-off-outline" : "eye-outline"}
-                  size={22}
-                  color={colors.text}
-                />
-              </Pressable>
-            }
-          />
-        </View>
+        <Field
+          label="Password"
+          tone="strong"
+          value={password}
+          onChangeText={setPassword}
+          secureTextEntry={!showPassword}
+          autoCapitalize="none"
+          autoCorrect={false}
+          corner={
+            <IconButton
+              icon={showPassword ? "eye-off" : "eye"}
+              label={showPassword ? "Hide password" : "Show password"}
+              color="onStrong"
+              onPress={() => setShowPassword((v) => !v)}
+            />
+          }
+        />
 
-        <View>
-          <View style={styles.labelRow}>
-            <Text style={[styles.label, styles.labelInRow, { color: colors.text }]}>Notes</Text>
-            <Text style={[styles.hint, { color: colors.subtext }]}>Optional</Text>
-          </View>
-          <BrutalTextField
-            value={notes}
-            onChangeText={setNotes}
-            placeholder="Anything else worth remembering"
-            multiline
-            numberOfLines={2}
-            textAlignVertical="top"
-            style={styles.notes}
-          />
-        </View>
+        <Field
+          label="Notes"
+          hint="Optional"
+          value={notes}
+          onChangeText={setNotes}
+          placeholder="Anything else worth remembering"
+          multiline
+          numberOfLines={2}
+          textAlignVertical="top"
+          style={styles.notes}
+        />
 
-        {!!error && <Text style={[styles.error, { color: colors.error }]}>{error}</Text>}
+        {!!error && (
+          <T type="label" color="danger" accessibilityRole="alert">
+            {error}
+          </T>
+        )}
       </KeyboardScroll>
 
       <View style={styles.actions}>
         {unchanged ? (
-          <NeoBrutalButton label="Close" onPress={cancelAutofill} />
+          <Button big label="Close" onPress={cancelAutofill} />
         ) : (
-          <NeoBrutalButton
+          <Button
+            big
             label={saving ? "Saving..." : existing ? "Update password" : "Save to Vaultly"}
             onPress={save}
             disabled={saving || !password}
@@ -322,20 +300,10 @@ export function SaveLogin({
 
 const styles = StyleSheet.create({
   fill: { flex: 1 },
-  center: { alignItems: "center", justifyContent: "center" },
-  header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 16, paddingTop: 24, paddingBottom: 8 },
-  headerText: { flexShrink: 1, gap: 2 },
-  title: { fontSize: 26, fontWeight: "900" },
-  subtitle: { fontSize: 14, fontWeight: "600" },
-  cancel: { fontSize: 16, fontWeight: "800" },
-  form: { padding: 16, gap: 16 },
-  label: { fontSize: 14, fontWeight: "800", marginBottom: 6 },
-  labelRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 6 },
-  labelInRow: { marginBottom: 0 },
-  hint: { fontSize: 13, fontWeight: "600" },
+  center: { alignItems: "center", justifyContent: "center", gap: GAP },
+  header: { flexDirection: "row", alignItems: "center", paddingLeft: PAGE, paddingRight: 4, paddingTop: 20, paddingBottom: GAP },
+  form: { paddingHorizontal: PAGE, paddingTop: 4, paddingBottom: 16, gap: GAP },
+  notice: { flexDirection: "row", gap: 12, alignItems: "center" },
   notes: { minHeight: 64 },
-  notice: { flexDirection: "row", gap: 10, borderWidth: 2, borderRadius: 14, padding: 12, alignItems: "center" },
-  noticeText: { flex: 1, fontSize: 13, fontWeight: "700", lineHeight: 18 },
-  error: { fontSize: 13, fontWeight: "700" },
-  actions: { padding: 16, paddingTop: 8 },
+  actions: { padding: PAGE, paddingTop: 8 },
 });

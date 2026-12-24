@@ -1,14 +1,10 @@
+import { T } from "@/components/Bento";
 import { PinBoxInput } from "@/components/PinBoxInput";
 import { useAuth } from "@/context/AuthContext";
 import { useThemeColors } from "@/hooks/use-theme-colors";
 import { useRouter } from "expo-router";
 import { useState } from "react";
-import {
-  ActivityIndicator,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { ActivityIndicator, StyleSheet, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 const PIN_LENGTH = 6;
@@ -72,7 +68,7 @@ export default function PinSetupScreen() {
 
   return (
     <SafeAreaView
-      style={[styles.container, { backgroundColor: colors.background }]}
+      style={[styles.container, { backgroundColor: colors.bg }]}
     >
       <View style={styles.inner}>
         <PinBoxInput
@@ -86,14 +82,14 @@ export default function PinSetupScreen() {
           editable={!isSaving}
           header={
             <>
-              <Text style={[styles.title, { color: colors.text }]}>
+              <T type="title" style={styles.center} accessibilityRole="header">
                 {stage === "create" ? "Create a PIN" : "Confirm your PIN"}
-              </Text>
-              <Text style={[styles.subtitle, { color: colors.subtext }]}>
+              </T>
+              <T color="muted" style={styles.center}>
                 {stage === "create"
                   ? `Choose a ${PIN_LENGTH}-character PIN to protect your vault`
                   : "Enter your PIN again to confirm"}
-              </Text>
+              </T>
             </>
           }
           footer={
@@ -101,13 +97,13 @@ export default function PinSetupScreen() {
               {isSaving && (
                 <ActivityIndicator
                   style={styles.spinner}
-                  color={colors.accent}
+                  color={colors.text}
                 />
               )}
               {!!error && (
-                <Text style={[styles.error, { color: colors.error }]}>
+                <T type="label" color="danger" style={styles.center} accessibilityRole="alert">
                   {error}
-                </Text>
+                </T>
               )}
             </>
           }
@@ -118,27 +114,8 @@ export default function PinSetupScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
-  inner: {
-    flex: 1,
-  },
-  title: {
-    fontSize: 28,
-    fontWeight: "900",
-  },
-  subtitle: {
-    fontSize: 14,
-    fontWeight: "600",
-    textAlign: "center",
-    marginBottom: 8,
-  },
-  spinner: {
-    marginTop: 8,
-  },
-  error: {
-    marginTop: 12,
-    fontWeight: "700",
-  },
+  container: { flex: 1 },
+  inner: { flex: 1 },
+  center: { textAlign: "center" },
+  spinner: { marginTop: 8 },
 });

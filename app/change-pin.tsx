@@ -1,15 +1,10 @@
+import { Button, T } from "@/components/Bento";
 import { PinBoxInput } from "@/components/PinBoxInput";
 import { useAuth } from "@/context/AuthContext";
 import { useThemeColors } from "@/hooks/use-theme-colors";
 import { Redirect, useRouter } from "expo-router";
 import { useState } from "react";
-import {
-  ActivityIndicator,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { ActivityIndicator, StyleSheet, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 const PIN_LENGTH = 6;
@@ -110,14 +105,12 @@ export default function ChangePinScreen() {
 
   return (
     <SafeAreaView
-      style={[styles.container, { backgroundColor: colors.background }]}
+      style={[styles.container, { backgroundColor: colors.bg }]}
     >
       <View style={styles.inner}>
-        <Pressable onPress={() => router.back()} style={styles.cancelButton}>
-          <Text style={[styles.cancelText, { color: colors.accent }]}>
-            Cancel
-          </Text>
-        </Pressable>
+        <View style={styles.cancel}>
+          <Button label="Cancel" kind="plain" onPress={() => router.back()} />
+        </View>
 
         <PinBoxInput
           fullScreen
@@ -140,20 +133,20 @@ export default function ChangePinScreen() {
           editable={stage === "current" ? !isChecking : !isSaving}
           header={
             <>
-              <Text style={[styles.title, { color: colors.text }]}>
+              <T type="title" style={styles.center} accessibilityRole="header">
                 {stage === "current"
                   ? "Enter current PIN"
                   : stage === "create"
                     ? "Create a new PIN"
                     : "Confirm new PIN"}
-              </Text>
-              <Text style={[styles.subtitle, { color: colors.subtext }]}>
+              </T>
+              <T color="muted" style={styles.center}>
                 {stage === "current"
                   ? "Verify it's you before changing your PIN"
                   : stage === "create"
                     ? `Choose a new ${PIN_LENGTH}-character PIN`
                     : "Enter your new PIN again to confirm"}
-              </Text>
+              </T>
             </>
           }
           footer={
@@ -161,13 +154,13 @@ export default function ChangePinScreen() {
               {(isChecking || isSaving) && (
                 <ActivityIndicator
                   style={styles.spinner}
-                  color={colors.accent}
+                  color={colors.text}
                 />
               )}
               {!!error && (
-                <Text style={[styles.error, { color: colors.error }]}>
+                <T type="label" color="danger" style={styles.center} accessibilityRole="alert">
                   {error}
-                </Text>
+                </T>
               )}
             </>
           }
@@ -178,37 +171,9 @@ export default function ChangePinScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
-  inner: {
-    flex: 1,
-  },
-  cancelButton: {
-    position: "absolute",
-    top: 24,
-    left: 24,
-  },
-  cancelText: {
-    fontSize: 16,
-    fontWeight: "800",
-  },
-  title: {
-    fontSize: 26,
-    fontWeight: "900",
-  },
-  subtitle: {
-    fontSize: 14,
-    fontWeight: "600",
-    textAlign: "center",
-    marginBottom: 8,
-  },
-  spinner: {
-    marginTop: 8,
-  },
-  error: {
-    marginTop: 12,
-    textAlign: "center",
-    fontWeight: "700",
-  },
+  container: { flex: 1 },
+  inner: { flex: 1 },
+  center: { textAlign: "center" },
+  spinner: { marginTop: 8 },
+  cancel: { position: "absolute", top: 12, left: 8, zIndex: 1 },
 });

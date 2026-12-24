@@ -1,17 +1,14 @@
-import { BrutalIconButton, SectionLabel } from "@/components/Brutal";
-import { NeoBrutalButton } from "@/components/NeoBrutalButton";
-import { NeoBrutalCard } from "@/components/NeoBrutalCard";
-import { BORDER_WIDTH, RADIUS } from "@/constants/theme";
+import { Button, Icon, Press, ScreenHeader, SectionTitle, T, Tile } from "@/components/Bento";
+import { GAP, PAGE } from "@/constants/theme";
 import { PLATFORM_TARGETS } from "@/constants/platforms";
 import { useAuth } from "@/context/AuthContext";
 import { useThemeColors } from "@/hooks/use-theme-colors";
 import { pwnedCount } from "@/utils/breach";
 import { changePasswordUrl, passwordHealth } from "@/utils/password-health";
 import { loadEncryptedVault, VaultEntry } from "@/utils/vault-storage";
-import { Ionicons } from "@expo/vector-icons";
 import { Redirect, useFocusEffect, useRouter } from "expo-router";
 import { useCallback, useMemo, useState } from "react";
-import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Linking, ScrollView, StyleSheet, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 const loginOf = (e: VaultEntry) => e.username || e.email || e.phone || "No username";
@@ -44,9 +41,6 @@ export default function PasswordHealthScreen() {
 
   if (!isAuthenticated) return <Redirect href="/" />;
 
-  const text = { color: colors.text };
-  const sub = { color: colors.subtext };
-
   // Protected logins are left out here too (see passwordHealth).
   const checkBreaches = async () => {
     if (!entries) return;
@@ -71,29 +65,29 @@ export default function PasswordHealthScreen() {
     const url = changePasswordUrl(e, PLATFORM_TARGETS);
     return (
       <View key={e.id} style={styles.item}>
-        <Pressable
+        <Press
           style={styles.itemMain}
           onPress={() => router.push({ pathname: "/entry/[id]", params: { id: e.id } })}
-          accessibilityRole="button"
           accessibilityLabel={`Edit ${e.platform}`}
         >
-          <Text style={[styles.label, text]} numberOfLines={1}>
+          <T type="row" numberOfLines={1}>
             {e.platform}
-          </Text>
-          <Text style={[styles.small, sub]} numberOfLines={1}>
+          </T>
+          <T type="caption" color="muted" numberOfLines={1}>
             {note ?? loginOf(e)}
-          </Text>
-        </Pressable>
+          </T>
+        </Press>
         {url && (
-          <Pressable
+          <Press
             onPress={() => Linking.openURL(url)}
-            style={[styles.change, { borderColor: colors.border, backgroundColor: colors.surface }]}
+            style={[styles.change, { backgroundColor: colors.chip }]}
+            hitSlop={{ top: 2, bottom: 2 }}
             accessibilityRole="link"
             accessibilityLabel={`Change the ${e.platform} password on its website`}
           >
-            <Text style={[styles.changeText, text]}>Change</Text>
-            <Ionicons name="open-outline" size={14} color={colors.text} />
-          </Pressable>
+            <T type="label">Change</T>
+            <Icon name="external-link" size={16} />
+          </Press>
         )}
       </View>
     );
@@ -102,76 +96,74 @@ export default function PasswordHealthScreen() {
   const section = (title: string, why: string, items: VaultEntry[], note?: (e: VaultEntry) => string) =>
     items.length > 0 && (
       <View style={styles.section}>
-        <SectionLabel>{`${title} · ${items.length}`}</SectionLabel>
-        <Text style={[styles.small, sub]}>{why}</Text>
-        <NeoBrutalCard>
-          <View style={styles.list}>{items.map((e) => row(e, note?.(e)))}</View>
-        </NeoBrutalCard>
+        <SectionTitle>{`${title} · ${items.length}`}</SectionTitle>
+        <T type="caption" color="muted">
+          {why}
+        </T>
+        <Tile style={styles.list}>{items.map((e) => row(e, note?.(e)))}</Tile>
       </View>
     );
 
-  const scoreColor = !report ? colors.text : report.score >= 80 ? colors.success : report.score >= 50 ? "#F29A1F" : colors.error;
   const breachedList = report && breached ? entries!.filter((e) => breached.has(e.id)) : [];
   const allGood =
     report && report.weak.length + report.reused.length + report.old.length + breachedList.length === 0;
 
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
-      <View style={styles.header}>
-        <BrutalIconButton icon="chevron-back" label="Back" onPress={() => router.back()} />
-        <Text style={[styles.title, text]}>Password health</Text>
-        <View style={styles.headerSpacer} />
-      </View>
+    <SafeAreaView style={[styles.container, { backgroundColor: colors.bg }]}>
+      <ScreenHeader title="Password health" onBack={() => router.back()} />
 
       {!report ? (
         <View style={styles.loading}>
-          {loadError ? <Text style={[styles.body, { color: colors.error }]}>{loadError}</Text> : <ActivityIndicator color={colors.accent} />}
+          {loadError ? <T color="danger">{loadError}</T> : <ActivityIndicator color={colors.text} />}
         </View>
       ) : (
         <ScrollView contentContainerStyle={styles.content} showsVerticalScrollIndicator={false}>
-          <NeoBrutalCard>
-            <View style={styles.cardBody}>
-              <View style={styles.row}>
-                <Text style={[styles.score, { color: scoreColor }]} accessibilityLabel={`Score ${report.score} out of 100`}>
-                  {report.score}
-                </Text>
-                <View style={styles.flex}>
-                  <Text style={[styles.label, text]}>
-                    {allGood ? "Everything looks good" : "Some passwords need attention"}
-                  </Text>
-                  <Text style={[styles.small, sub]}>
-                    {report.checked} {report.checked === 1 ? "login" : "logins"} checked
-                    {report.skippedProtected > 0 ? ` · ${report.skippedProtected} protected left out` : ""}
-                  </Text>
-                </View>
+          <Tile tone="strong" style={styles.section}>
+            <View style={styles.row}>
+              <T type="display" color="onStrong" accessibilityLabel={`Score ${report.score} out of 100`}>
+                {report.score}
+              </T>
+              <View style={styles.flex}>
+                <T type="row" color="onStrong">
+                  {allGood ? "Everything looks good" : "Some passwords need attention"}
+                </T>
+                <T type="caption" color="onStrong">
+                  {report.checked} {report.checked === 1 ? "login" : "logins"} checked
+                  {report.skippedProtected > 0 ? ` · ${report.skippedProtected} protected left out` : ""}
+                </T>
               </View>
-              <View style={[styles.divider, { backgroundColor: colors.border }]} />
-              <Text style={[styles.small, sub]}>
-                {breached
-                  ? `Breach check done: ${breachedList.length} found in known data breaches.`
-                  : "Check online whether any password was in a data breach. Only the first 5 characters of each password's SHA-1 fingerprint are sent, never the password."}
-              </Text>
-              {checking ? (
-                <View style={styles.row}>
-                  <ActivityIndicator color={colors.accent} />
-                  <Text style={[styles.body, text]}>
-                    Checking {checking.done} of {checking.total}…
-                  </Text>
-                </View>
-              ) : (
-                <NeoBrutalButton
-                  label={breached ? "Check breaches again" : "Check for breaches"}
-                  variant={breached ? "surface" : "accent"}
-                  onPress={checkBreaches}
-                />
-              )}
-              {!!breachError && (
-                <Text style={[styles.small, { color: colors.error }]} accessibilityRole="alert">
-                  {breachError}
-                </Text>
-              )}
             </View>
-          </NeoBrutalCard>
+            <View style={[styles.track, { backgroundColor: colors.strongTrack }]}>
+              <View style={[styles.fill, { backgroundColor: colors.strongHighlight, width: `${report.score}%` }]} />
+            </View>
+          </Tile>
+
+          <Tile style={styles.section}>
+            <T type="caption" color="muted">
+              {breached
+                ? `Breach check done: ${breachedList.length} found in known data breaches.`
+                : "Check online whether any password was in a data breach. Only the first 5 characters of each password's SHA-1 fingerprint are sent, never the password."}
+            </T>
+            {checking ? (
+              <View style={styles.row}>
+                <ActivityIndicator color={colors.text} />
+                <T>
+                  Checking {checking.done} of {checking.total}…
+                </T>
+              </View>
+            ) : (
+              <Button
+                label={breached ? "Check breaches again" : "Check for breaches"}
+                kind={breached ? "chip" : "primary"}
+                onPress={checkBreaches}
+              />
+            )}
+            {!!breachError && (
+              <T type="caption" color="danger" accessibilityRole="alert">
+                {breachError}
+              </T>
+            )}
+          </Tile>
 
           {section(
             "Breached",
@@ -180,17 +172,17 @@ export default function PasswordHealthScreen() {
           )}
           {report.reused.length > 0 && (
             <View style={styles.section}>
-              <SectionLabel>{`Reused · ${report.reused.flat().length}`}</SectionLabel>
-              <Text style={[styles.small, sub]}>
+              <SectionTitle>{`Reused · ${report.reused.flat().length}`}</SectionTitle>
+              <T type="caption" color="muted">
                 One leak opens every login that shares the password. Give each its own.
-              </Text>
+              </T>
               {report.reused.map((group, i) => (
-                <NeoBrutalCard key={i}>
-                  <View style={styles.list}>
-                    <Text style={[styles.small, sub]}>Same password on {group.length} logins</Text>
-                    {group.map((e) => row(e))}
-                  </View>
-                </NeoBrutalCard>
+                <Tile key={i} style={styles.list}>
+                  <T type="caption" color="muted">
+                    Same password on {group.length} logins
+                  </T>
+                  {group.map((e) => row(e))}
+                </Tile>
               ))}
             </View>
           )}
@@ -209,43 +201,15 @@ export default function PasswordHealthScreen() {
 
 const styles = StyleSheet.create({
   container: { flex: 1 },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    paddingHorizontal: 16,
-    paddingTop: 8,
-    paddingBottom: 8,
-  },
-  headerSpacer: { width: 44 },
-  title: { fontSize: 22, fontWeight: "900" },
-  loading: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24 },
-  content: { padding: 16, paddingBottom: 40, gap: 18 },
-  cardBody: { padding: 16, gap: 12 },
-  row: { flexDirection: "row", alignItems: "center", gap: 14 },
   flex: { flex: 1 },
-  score: { fontSize: 44, fontWeight: "900", fontVariant: ["tabular-nums"], minWidth: 64, textAlign: "center" },
-  divider: { height: 1, opacity: 0.25 },
-  section: { gap: 8 },
-  list: { padding: 12, gap: 8 },
-  item: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    paddingVertical: 6,
-  },
-  itemMain: { flex: 1, minHeight: 40, justifyContent: "center" },
-  change: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 4,
-    paddingHorizontal: 10,
-    paddingVertical: 6,
-    borderWidth: BORDER_WIDTH,
-    borderRadius: RADIUS / 2,
-  },
-  changeText: { fontSize: 12, fontWeight: "800" },
-  label: { fontSize: 15, fontWeight: "800" },
-  body: { fontSize: 14, fontWeight: "600", lineHeight: 20 },
-  small: { fontSize: 12, fontWeight: "600", lineHeight: 17 },
+  loading: { flex: 1, alignItems: "center", justifyContent: "center", padding: 24 },
+  content: { paddingHorizontal: PAGE, paddingTop: 4, paddingBottom: 40, gap: GAP },
+  row: { flexDirection: "row", alignItems: "center", gap: 14 },
+  track: { height: 8, borderRadius: 4, overflow: "hidden" },
+  fill: { height: 8 },
+  section: { gap: GAP },
+  list: { gap: 4, paddingVertical: 10 },
+  item: { flexDirection: "row", alignItems: "center", gap: 10 },
+  itemMain: { flex: 1, minHeight: 52, justifyContent: "center", borderRadius: 11 },
+  change: { flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 14, minHeight: 44, borderRadius: 14 },
 });

@@ -1,12 +1,12 @@
-import { BrutalChip, BrutalTextField, Monogram } from "@/components/Brutal";
-import { NeoBrutalCard } from "@/components/NeoBrutalCard";
+import { Avatar, Button, Chip, EmptyTile, Icon, Press, SearchField, T, type Tone, toneRoles } from "@/components/Bento";
 import { PinBoxInput } from "@/components/PinBoxInput";
 import { SaveLogin } from "./SaveLogin";
 import { PLATFORM_TARGETS } from "@/constants/platforms";
 import { AuthProvider, useAuth } from "@/context/AuthContext";
 import { PlatformsProvider, usePlatforms } from "@/context/PlatformsContext";
 import { SecurityProvider } from "@/context/SecurityContext";
-import { ThemeProvider } from "@/context/ThemeContext";
+import { GAP, PAGE, RADIUS } from "@/constants/theme";
+import { ThemeProvider, useTheme } from "@/context/ThemeContext";
 import { usePinGate } from "@/hooks/use-pin-gate";
 import { useThemeColors } from "@/hooks/use-theme-colors";
 import { verifyEntryPin } from "@/utils/entry-pin";
@@ -16,22 +16,15 @@ import { isBiometricAllowed, isBiometricAvailable, isBiometricEnabled } from "@/
 import { filterEntries, usedCategories } from "@/utils/vault-filter";
 import { loadEncryptedVault, VaultEntry } from "@/utils/vault-storage";
 import { isLogin } from "@/utils/vault-items";
-import { Ionicons } from "@expo/vector-icons";
 import { cancelAutofill, finishWithCredentials, getAutofillRequest } from "@/modules/vaultly-autofill";
 import * as Haptics from "expo-haptics";
+import { StatusBar } from "expo-status-bar";
 import { useEffect, useMemo, useState } from "react";
-import {
-  ActivityIndicator,
-  FlatList,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { ActivityIndicator, FlatList, ScrollView, StyleSheet, View } from "react-native";
 import {
   SafeAreaProvider,
   SafeAreaView,
+  useSafeAreaInsets,
 } from "react-native-safe-area-context";
 
 const PIN_LENGTH = 6;
@@ -49,6 +42,7 @@ export default function AutofillApp() {
         <SecurityProvider>
           <AuthProvider>
             <PlatformsProvider>
+              <SystemBars />
               <AutofillFlow />
             </PlatformsProvider>
           </AuthProvider>
@@ -56,6 +50,10 @@ export default function AutofillApp() {
       </ThemeProvider>
     </SafeAreaProvider>
   );
+}
+
+function SystemBars() {
+  return <StatusBar style={useTheme().isDark ? "light" : "dark"} />;
 }
 
 function AutofillFlow() {
@@ -67,8 +65,8 @@ function AutofillFlow() {
 
   if (isLoading) {
     return (
-      <SafeAreaView style={[styles.fill, styles.center, { backgroundColor: colors.background }]}>
-        <ActivityIndicator color={colors.accent} />
+      <SafeAreaView style={[styles.fill, styles.center, { backgroundColor: colors.bg }]}>
+        <ActivityIndicator color={colors.text} />
       </SafeAreaView>
     );
   }
@@ -100,6 +98,7 @@ const targetLabel = (t: FillTarget) => t.webDomain || t.packageName || "this app
 function Unlock({ target, saving }: { target: FillTarget; saving: boolean }) {
   const { unlockWithPin, unlockWithBiometric, lockedUntil } = useAuth();
   const colors = useThemeColors();
+  const insets = useSafeAreaInsets();
   const [pin, setPin] = useState("");
   const [error, setError] = useState("");
   const [checking, setChecking] = useState(false);
@@ -145,10 +144,10 @@ function Unlock({ target, saving }: { target: FillTarget; saving: boolean }) {
   };
 
   return (
-    <SafeAreaView style={[styles.fill, { backgroundColor: colors.background }]}>
-      <Pressable onPress={cancelAutofill} style={styles.cancel} accessibilityRole="button">
-        <Text style={[styles.cancelText, { color: colors.accent }]}>Cancel</Text>
-      </Pressable>
+    <SafeAreaView style={[styles.fill, { backgroundColor: colors.bg }]}>
+      <View style={[styles.cancel, { top: insets.top + 8 }]}>
+        <Button label="Cancel" kind="plain" onPress={cancelAutofill} />
+      </View>
       <PinBoxInput
         fullScreen
         length={PIN_LENGTH}
@@ -159,17 +158,17 @@ function Unlock({ target, saving }: { target: FillTarget; saving: boolean }) {
         shakeSignal={shake}
         header={
           <>
-            <Text style={[styles.title, { color: colors.text }]}>Unlock Vaultly</Text>
-            <Text style={[styles.subtitle, { color: colors.subtext }]}>
+            <T type="title">Unlock Vaultly</T>
+            <T color="muted" style={styles.centerText}>
               {saving ? `to save this login from ${targetLabel(target)}` : `to fill a login for ${targetLabel(target)}`}
-            </Text>
+            </T>
           </>
         }
         footer={
           <>
-            {checking && <ActivityIndicator color={colors.accent} />}
-            {!!error && <Text style={[styles.error, { color: colors.error }]}>{error}</Text>}
-            {!error && !!pinNote && <Text style={[styles.subtitle, { color: colors.subtext }]}>{pinNote}</Text>}
+            {checking && <ActivityIndicator color={colors.text} />}
+            {!!error && <T type="label" color="danger" style={styles.centerText} accessibilityRole="alert">{error}</T>}
+            {!error && !!pinNote && <T color="muted" style={styles.centerText}>{pinNote}</T>}
           </>
         }
       />
@@ -238,15 +237,19 @@ function PickLogin({ target, kind }: { target: FillTarget; kind: FieldKind | nul
   }
   if (!entries) {
     return (
-      <SafeAreaView style={[styles.fill, styles.center, { backgroundColor: colors.background }]}>
-        <ActivityIndicator color={colors.accent} />
+      <SafeAreaView style={[styles.fill, styles.center, { backgroundColor: colors.bg }]}>
+        <ActivityIndicator color={colors.text} />
       </SafeAreaView>
     );
   }
 
-  const renderRow = ({ item }: { item: Row }) => {
+  const renderRow = ({ item, index }: { item: Row; index: number }) => {
     if (item.kind === "header") {
-      return <Text style={[styles.section, { color: colors.subtext }]}>{item.title}</Text>;
+      return (
+        <T type="label" color="muted" style={styles.section}>
+          {item.title}
+        </T>
+      );
     }
     const { entry } = item;
     const color = platforms.find((p) => p.name === entry.platform)?.color;
@@ -267,56 +270,64 @@ function PickLogin({ target, kind }: { target: FillTarget; kind: FieldKind | nul
       }
       finishWithCredentials(identifier, entry.password);
     };
+    // Cards take turns, starting again under each heading.
+    let first = index;
+    while (rows[first - 1]?.kind === "entry") first--;
+    const tone: Tone = (index - first) % 2 ? "accent" : "surface";
+    const { bg, fg, sub } = toneRoles(tone);
     return (
-      <NeoBrutalCard
+      <Press
+        fg={fg}
         onPress={fill}
         accessibilityLabel={`Fill ${entry.platform}, ${login}`}
+        style={[styles.row, { backgroundColor: colors[bg] }]}
       >
-        <View style={styles.row}>
-          <Monogram name={entry.platform} color={color} />
-          <View style={styles.rowText}>
-            <Text style={[styles.rowTitle, { color: colors.text }]} numberOfLines={1}>
-              {entry.platform}
-            </Text>
-            <Text style={[styles.rowSub, { color: colors.subtext }]} numberOfLines={1}>
-              {isProtected ? "🔒 " : ""}{login}
-            </Text>
-          </View>
+        <Avatar name={entry.platform} color={color} tone={tone === "accent" ? "strong" : "soft"} />
+        <View style={styles.rowText}>
+          <T type="card" color={fg} numberOfLines={1}>
+            {entry.platform}
+          </T>
+          <T type="caption" color={sub} numberOfLines={1}>
+            {login}
+          </T>
         </View>
-      </NeoBrutalCard>
+        {isProtected && <Icon name="lock-keyhole" size={20} color={fg} />}
+      </Press>
     );
   };
 
   return (
-    <SafeAreaView style={[styles.fill, { backgroundColor: colors.background }]}>
+    <SafeAreaView style={[styles.fill, { backgroundColor: colors.bg }]}>
       <View style={styles.header}>
-        <View style={styles.headerText}>
-          <Text style={[styles.title, { color: colors.text }]}>Fill login</Text>
-          <Text style={[styles.subtitle, { color: colors.subtext }]} numberOfLines={1}>
+        <View style={styles.fill}>
+          <T type="title" accessibilityRole="header">
+            Fill login
+          </T>
+          <T type="caption" color="muted" numberOfLines={1}>
             for {targetLabel(target)}
-          </Text>
+          </T>
         </View>
-        <Pressable onPress={cancelAutofill} accessibilityRole="button" hitSlop={12}>
-          <Text style={[styles.cancelText, { color: colors.accent }]}>Cancel</Text>
-        </Pressable>
+        <Button label="Cancel" kind="plain" onPress={cancelAutofill} />
       </View>
 
       <View style={styles.filters}>
-        <BrutalTextField
+        <SearchField
           value={query}
           onChangeText={setQuery}
           placeholder="Search by platform, username, email or phone"
-          autoCapitalize="none"
-          autoCorrect={false}
-          returnKeyType="search"
-          accessibilityLabel="Search logins"
-          left={<Ionicons name="search" size={18} color={colors.subtext} style={styles.searchIcon} />}
+          label="Search logins"
         />
         {categories.length > 1 && (
-          <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.chips}>
-            <BrutalChip label="All" selected={!category} onPress={() => setCategory(null)} />
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            style={styles.chipScroll}
+            contentContainerStyle={styles.chips}
+          >
+            <Chip label="All" selected={!category} onPress={() => setCategory(null)} />
             {categories.map((c) => (
-              <BrutalChip key={c} label={c} selected={category === c} onPress={() => setCategory(c)} />
+              <Chip key={c} label={c} selected={category === c} onPress={() => setCategory(c)} />
             ))}
           </ScrollView>
         )}
@@ -330,9 +341,11 @@ function PickLogin({ target, kind }: { target: FillTarget; kind: FieldKind | nul
         keyboardShouldPersistTaps="handled"
         initialNumToRender={15}
         ListEmptyComponent={
-          <Text style={[styles.subtitle, { color: colors.subtext }]}>
-            {entries.length === 0 ? "Your vault is empty." : "No logins match your search."}
-          </Text>
+          entries.length === 0 ? (
+            <EmptyTile icon="key-round" title="Your vault is empty." body="Add logins in Vaultly to fill them here." />
+          ) : (
+            <EmptyTile icon="search" title="No logins match your search." body="Try another name, or pick All." />
+          )
         }
       />
       {pinDialog}
@@ -343,12 +356,14 @@ function PickLogin({ target, kind }: { target: FillTarget; kind: FieldKind | nul
 function Message({ title, body }: { title: string; body: string }) {
   const colors = useThemeColors();
   return (
-    <SafeAreaView style={[styles.fill, styles.center, { backgroundColor: colors.background }]}>
-      <Text style={[styles.title, { color: colors.text }]}>{title}</Text>
-      <Text style={[styles.subtitle, styles.msgBody, { color: colors.subtext }]}>{body}</Text>
-      <Pressable onPress={cancelAutofill} accessibilityRole="button" style={styles.msgButton}>
-        <Text style={[styles.cancelText, { color: colors.accent }]}>Close</Text>
-      </Pressable>
+    <SafeAreaView style={[styles.fill, styles.center, { backgroundColor: colors.bg }]}>
+      <T type="title" style={styles.centerText}>
+        {title}
+      </T>
+      <T color="muted" style={styles.centerText}>
+        {body}
+      </T>
+      <Button label="Close" onPress={cancelAutofill} style={styles.msgButton} />
     </SafeAreaView>
   );
 }
@@ -356,22 +371,15 @@ function Message({ title, body }: { title: string; body: string }) {
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   center: { alignItems: "center", justifyContent: "center", padding: 24, gap: 8 },
-  cancel: { position: "absolute", top: 24, left: 16, zIndex: 1 },
-  cancelText: { fontSize: 16, fontWeight: "800" },
-  title: { fontSize: 26, fontWeight: "900" },
-  subtitle: { fontSize: 14, fontWeight: "600", textAlign: "center" },
-  error: { fontWeight: "700", textAlign: "center" },
-  header: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", paddingHorizontal: 16, paddingTop: 24, paddingBottom: 8 },
-  headerText: { flexShrink: 1, gap: 2 },
-  list: { padding: 16, gap: 12 },
-  filters: { paddingHorizontal: 16, gap: 12 },
-  searchIcon: { marginRight: 10 },
-  chips: { gap: 8, paddingRight: 16 },
-  section: { fontSize: 13, fontWeight: "800", marginTop: 4 },
-  row: { flexDirection: "row", alignItems: "center", gap: 12, padding: 14 },
-  rowText: { flex: 1, gap: 2 },
-  rowTitle: { fontSize: 16, fontWeight: "800" },
-  rowSub: { fontSize: 13, fontWeight: "600" },
-  msgBody: { marginTop: 4 },
+  centerText: { textAlign: "center" },
+  cancel: { position: "absolute", left: 8, zIndex: 1 },
+  header: { flexDirection: "row", alignItems: "center", paddingLeft: PAGE, paddingRight: 4, paddingTop: 20, paddingBottom: GAP },
+  list: { padding: PAGE, paddingTop: 6, gap: 8 },
+  filters: { paddingHorizontal: PAGE, gap: GAP },
+  chipScroll: { marginHorizontal: -PAGE },
+  chips: { gap: 6, paddingHorizontal: PAGE },
+  section: { marginTop: 8, marginLeft: 4 },
+  row: { flexDirection: "row", alignItems: "center", gap: 12, padding: 14, borderRadius: RADIUS.tile },
+  rowText: { flex: 1 },
   msgButton: { marginTop: 16 },
 });

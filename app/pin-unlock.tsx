@@ -1,3 +1,4 @@
+import { T } from "@/components/Bento";
 import { PinBoxInput } from "@/components/PinBoxInput";
 import { useAuth } from "@/context/AuthContext";
 import { useThemeColors } from "@/hooks/use-theme-colors";
@@ -9,13 +10,7 @@ import {
 import * as Haptics from "expo-haptics";
 import { useRouter } from "expo-router";
 import { useEffect, useState } from "react";
-import {
-  ActivityIndicator,
-  Image,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { ActivityIndicator, Image, StyleSheet, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 const PIN_LENGTH = 6;
@@ -121,7 +116,7 @@ export default function PinUnlockScreen() {
 
   return (
     <SafeAreaView
-      style={[styles.container, { backgroundColor: colors.background }]}
+      style={[styles.container, { backgroundColor: colors.bg }]}
     >
       <View style={styles.inner}>
         <PinBoxInput
@@ -135,12 +130,12 @@ export default function PinUnlockScreen() {
           header={
             <>
               <Image source={appIcon} style={styles.badge} resizeMode="contain" />
-              <Text style={[styles.title, { color: colors.text }]}>
+              <T type="title" style={styles.center} accessibilityRole="header">
                 Enter your PIN
-              </Text>
-              <Text style={[styles.subtitle, { color: colors.subtext }]}>
+              </T>
+              <T color="muted" style={styles.center}>
                 Your vault never leaves this device
-              </Text>
+              </T>
             </>
           }
           footer={
@@ -148,24 +143,24 @@ export default function PinUnlockScreen() {
               {isChecking && (
                 <ActivityIndicator
                   style={styles.spinner}
-                  color={colors.accent}
+                  color={colors.text}
                 />
               )}
               {isLocked ? (
-                <Text style={[styles.error, { color: colors.error }]}>
+                <T type="label" color="danger" style={styles.center} accessibilityRole="alert">
                   Too many attempts. Try again in {remainingSeconds}s.
-                </Text>
+                </T>
               ) : (
                 !!error && (
-                  <Text style={[styles.error, { color: colors.error }]}>
+                  <T type="label" color="danger" style={styles.center} accessibilityRole="alert">
                     {error}
-                  </Text>
+                  </T>
                 )
               )}
               {!isLocked && !error && !!pinNote && (
-                <Text style={[styles.note, { color: colors.subtext }]}>
+                <T color="muted" style={styles.center}>
                   {pinNote}
-                </Text>
+                </T>
               )}
             </>
           }
@@ -176,38 +171,10 @@ export default function PinUnlockScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
-  inner: {
-    flex: 1,
-  },
+  container: { flex: 1 },
+  inner: { flex: 1 },
+  center: { textAlign: "center" },
+  spinner: { marginTop: 8 },
   // Transparent shield icon (assets/images/lock-icon.png, 419x544).
-  badge: {
-    width: 84,
-    height: 108,
-    marginBottom: 12,
-  },
-  title: {
-    fontSize: 26,
-    fontWeight: "900",
-  },
-  subtitle: {
-    fontSize: 14,
-    fontWeight: "600",
-  },
-  spinner: {
-    marginTop: 8,
-  },
-  note: {
-    marginTop: 12,
-    textAlign: "center",
-    fontSize: 13,
-    fontWeight: "600",
-  },
-  error: {
-    marginTop: 12,
-    textAlign: "center",
-    fontWeight: "700",
-  },
+  badge: { width: 84, height: 108, marginBottom: 12 },
 });
