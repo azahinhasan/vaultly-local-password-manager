@@ -21,7 +21,7 @@ A free, offline password manager for Android, with a browser extension for Chrom
 
 - **Unlocking:** a PIN, or your fingerprint or face. Only a one-way hash of the PIN is stored.
 - **Encryption:** everything is encrypted on the device (AES-GCM).
-- **Locking:** auto-lock when you leave the app, and hidden from the app switcher.
+- **Locking:** auto-lock when you leave the app, and hidden from the app switcher. You can choose to stay unlocked for 30 minutes up to a month, or until you press Lock now (needs a screen lock on the phone).
 - **Per-login PIN:** for important logins, optionally with their own PIN.
 - **Self-destruct:** chosen logins are deleted silently after too many wrong PINs.
 - **Password health:** a score plus lists of weak, reused, old and breached passwords, with a link to each site's change-password page.
@@ -50,6 +50,27 @@ A free, offline password manager for Android, with a browser extension for Chrom
 ## Browser extension
 
 See [extension/README.md](extension/README.md) for how to build and load it.
+
+## Development
+
+You need Node.js, JDK 17, the Android SDK, and an Android phone (USB debugging on) or emulator.
+
+```bash
+npm install       # first time only
+npm run android   # builds the debug app, installs it and starts the dev server
+npm start         # later: only the dev server, when the debug app is already installed
+npm test          # runs the tests
+```
+
+Run `npm run android` again after changing native code (`modules/`), the plugins in `app.json` or native packages.
+
+## Build the APK
+
+```bash
+npm run build:local
+```
+
+This builds the release app, installs it on the connected phone or emulator, and saves the APK as `installable/Vaultly-v<version>.apk` (for example `Vaultly-v1.3.0.apk`). The version comes from `version` in `app.json`; building the same version again replaces its APK.
 
 ## Screenshots
 

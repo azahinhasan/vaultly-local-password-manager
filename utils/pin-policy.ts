@@ -24,3 +24,36 @@ export function isPinRecent(
   const age = now - lastPinAt;
   return age >= 0 && age < hours * 3_600_000;
 }
+
+export type AutoLock =
+  | "immediately" | "1min" | "5min"
+  | "30m" | "1h" | "2h" | "1d" | "7d" | "30d" | "never";
+
+export interface AutoLockOption {
+  value: AutoLock;
+  label: string;
+  /** Locks after this long in the background (and whenever the app restarts). */
+  ms?: number;
+  /** Stays unlocked this long after unlocking, even across restarts (Infinity = until Lock now). */
+  keepHours?: number;
+}
+
+export const AUTO_LOCK_OPTIONS: AutoLockOption[] = [
+  { value: "immediately", label: "Immediately", ms: 0 },
+  { value: "1min", label: "1 min", ms: 60_000 },
+  { value: "5min", label: "5 min", ms: 300_000 },
+  { value: "30m", label: "30 min", keepHours: 0.5 },
+  { value: "1h", label: "1 hour", keepHours: 1 },
+  { value: "2h", label: "2 hours", keepHours: 2 },
+  { value: "1d", label: "1 day", keepHours: 24 },
+  { value: "7d", label: "7 days", keepHours: 7 * 24 },
+  { value: "30d", label: "1 month", keepHours: 30 * 24 },
+  { value: "never", label: "Never", keepHours: Infinity },
+];
+
+export const DEFAULT_AUTO_LOCK: AutoLock = "1min";
+
+/** Unknown or missing values fall back to the default. */
+export const autoLockOption = (value: unknown): AutoLockOption =>
+  AUTO_LOCK_OPTIONS.find((o) => o.value === value) ??
+  AUTO_LOCK_OPTIONS.find((o) => o.value === DEFAULT_AUTO_LOCK)!;

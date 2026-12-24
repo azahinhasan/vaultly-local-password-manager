@@ -161,7 +161,7 @@ test("phone as a login identifier", () => {
   assert.equal(filterEntries([a], "8801", null, DEFAULT_PLATFORMS).length, 1);
 });
 
-import { isPinRecent } from "./pin-policy.ts";
+import { AUTO_LOCK_OPTIONS, autoLockOption, isPinRecent } from "./pin-policy.ts";
 
 test("PIN interval policy", () => {
   const H = 3_600_000, now = 1_000_000 * H;
@@ -172,6 +172,23 @@ test("PIN interval policy", () => {
   assert.equal(isPinRecent(null, 72, now), false); // never entered / pre-feature data
   assert.equal(isPinRecent(now + H, 24, now), false); // clock set back
   assert.equal(isPinRecent(NaN, 24, now), false);
+});
+
+test("auto-lock: staying unlocked is opt-in and runs out on time", () => {
+  const H = 3_600_000, now = 1_000_000 * H;
+  // Missing or unknown settings never keep the vault unlocked.
+  for (const v of [null, undefined, "", "bogus"]) assert.equal(autoLockOption(v).value, "1min");
+  assert.equal(autoLockOption(null).keepHours, undefined);
+  // Each option is exactly one kind: after leaving, or after unlocking.
+  assert.ok(AUTO_LOCK_OPTIONS.every((o) => (o.ms === undefined) !== (o.keepHours === undefined)));
+
+  const kept = (value: string, age: number) => isPinRecent(now - age, autoLockOption(value).keepHours!, now);
+  assert.equal(kept("30m", 0.5 * H - 1), true);
+  assert.equal(kept("30m", 0.5 * H), false);
+  assert.equal(kept("30d", 30 * 24 * H - 1), true);
+  assert.equal(kept("30d", 30 * 24 * H), false);
+  assert.equal(kept("never", 10_000 * H), true);
+  assert.equal(kept("never", -1), false); // clock set back
 });
 
 test("protected entries only match search by platform", () => {

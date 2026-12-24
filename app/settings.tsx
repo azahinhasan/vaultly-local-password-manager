@@ -7,12 +7,13 @@ import {
 import { NeoBrutalCard } from "@/components/NeoBrutalCard";
 import { PinPromptDialog } from "@/components/PinPromptDialog";
 import { BORDER_WIDTH, THEME_OPTIONS } from "@/constants/theme";
-import { AUTO_LOCK_OPTIONS, useSecurity } from "@/context/SecurityContext";
+import { useSecurity } from "@/context/SecurityContext";
 import { useAuth } from "@/context/AuthContext";
 import { useTheme } from "@/context/ThemeContext";
 import { usePinGate } from "@/hooks/use-pin-gate";
 import { useThemeColors } from "@/hooks/use-theme-colors";
-import { PIN_EVERY_OPTIONS } from "@/utils/pin-policy";
+import { keepVaultKey } from "@/utils/keep-unlocked";
+import { AUTO_LOCK_OPTIONS, autoLockOption, PIN_EVERY_OPTIONS, type AutoLockOption } from "@/utils/pin-policy";
 import {
   exportVaultDecrypted,
   isPinLockedExport,
@@ -479,8 +480,7 @@ export default function SettingsScreen() {
     }
   };
 
-  const autoLockLabel = AUTO_LOCK_OPTIONS.find((o) => o.value === autoLock)!
-    .label;
+  const autoLockNow = autoLockOption(autoLock);
 
   const toggleBreachAlerts = () => {
     if (breachAlerts) {
@@ -506,13 +506,58 @@ export default function SettingsScreen() {
       })),
     });
 
+  const applyAutoLock = async (o: AutoLockOption) => {
+    try {
+      await setAutoLock(o.value);
+      const inForce = await keepVaultKey(vaultKey);
+      if (inForce === o.value) return;
+      await setAutoLock(inForce);
+      setDialog({
+        title: "Couldn't keep Vaultly unlocked",
+        message: `This needs a screen lock (PIN, pattern, password or biometrics) on your phone. Set one up in your phone's settings, then try again. Auto-lock is now ${autoLockOption(inForce).label} after leaving the app.`,
+        options: [{ label: "OK" }],
+      });
+    } catch (e) {
+      failDialog("Couldn't change auto-lock")(e);
+    }
+  };
+
+  // Needs the PIN, so someone holding your unlocked phone can't keep the vault open.
+  const confirmKeepUnlocked = (o: AutoLockOption) =>
+    setDialog({
+      title: "Keep Vaultly unlocked?",
+      message:
+        o.keepHours === Infinity
+          ? "The PIN isn't asked again until you press Lock now, even after a restart."
+          : `The PIN isn't asked again for ${o.label} after each unlock, even after a restart. Lock now still locks straight away.`,
+      highlightNote:
+        "Until then, anyone who can use your unlocked phone can open Vaultly and autofill your logins. Logins with their own PIN protection still ask for it.",
+      options: [
+        { label: "Cancel" },
+        {
+          label: "Keep unlocked",
+          onPress: async () => {
+            const ok = await askPin({
+              title: "Enter your PIN",
+              message: "Confirm it's you to keep Vaultly unlocked.",
+              verify: verifyCurrentPin,
+            });
+            if (ok) await applyAutoLock(o);
+          },
+        },
+      ],
+    });
+
   const chooseAutoLock = () =>
     setDialog({
       title: "Auto-lock",
-      message: "Require the PIN again after the app has been in the background for:",
+      message: "Require the PIN again:",
       options: AUTO_LOCK_OPTIONS.map((o) => ({
-        label: o.label + (o.value === autoLock ? "  ✓" : ""),
-        onPress: () => setAutoLock(o.value),
+        label:
+          (o.keepHours === Infinity
+            ? "Never (only Lock now)"
+            : `${o.label} after ${o.keepHours ? "unlocking" : "leaving"}`) + (o.value === autoLock ? "  ✓" : ""),
+        onPress: () => (o.keepHours ? confirmKeepUnlocked(o) : applyAutoLock(o)),
       })),
     });
 
@@ -636,9 +681,13 @@ export default function SettingsScreen() {
             "Auto-lock",
             chooseAutoLock,
             <Text style={[styles.value, { color: colors.subtext }]}>
-              {autoLockLabel}
+              {autoLockNow.label}
             </Text>,
-            "Lock after leaving the app",
+            autoLockNow.keepHours === Infinity
+              ? "Only when you press Lock now"
+              : autoLockNow.keepHours
+                ? "Lock this long after unlocking"
+                : "Lock after leaving the app",
           )}
           {row(
             "shield-outline",

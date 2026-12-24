@@ -46,6 +46,9 @@ plan.md
 /ios
 /android
 
+# APKs from npm run build:local
+/installable
+
 # native module build output (Gradle)
 modules/*/android/build/
 modules/*/android/.gradle/

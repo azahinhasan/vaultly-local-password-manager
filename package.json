@@ -12,7 +12,7 @@
     "web": "expo start --web",
     "lint": "expo lint",
     "test": "node --test utils/ extension/src/",
-    "build:local": "expo prebuild --platform android --no-install && expo run:android --variant release",
+    "build:local": "expo prebuild --platform android --no-install && expo run:android --variant release --no-bundler && node scripts/copy-apk.js",
     "build:apk": "eas build --platform android --profile preview",
     "update:preview": "eas update --branch preview",
     "build:production": "eas build --platform android --profile production",

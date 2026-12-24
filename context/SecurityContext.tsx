@@ -2,7 +2,14 @@ import AsyncStorage from "@react-native-async-storage/async-storage";
 import * as ScreenCapture from "expo-screen-capture";
 import { REVIEW_BEFORE_SAVING_KEY } from "../utils/autofill-settings";
 import { PIN_EVERY_KEY } from "../utils/biometric";
-import { DEFAULT_PIN_EVERY_HOURS, isPinEveryHours } from "../utils/pin-policy";
+import { AUTO_LOCK_KEY } from "../utils/keep-unlocked";
+import {
+  autoLockOption,
+  DEFAULT_AUTO_LOCK,
+  DEFAULT_PIN_EVERY_HOURS,
+  isPinEveryHours,
+  type AutoLock,
+} from "../utils/pin-policy";
 import {
   createContext,
   ReactNode,
@@ -11,16 +18,6 @@ import {
   useState,
 } from "react";
 
-export type AutoLock = "immediately" | "1min" | "5min";
-
-export const AUTO_LOCK_OPTIONS: { value: AutoLock; label: string; ms: number }[] =
-  [
-    { value: "immediately", label: "Immediately", ms: 0 },
-    { value: "1min", label: "1 min", ms: 60_000 },
-    { value: "5min", label: "5 min", ms: 300_000 },
-  ];
-
-const AUTO_LOCK_KEY = "autoLock";
 const HIDE_KEY = "hideInSwitcher";
 const BREACH_KEY = "breachAlerts";
 
@@ -32,7 +29,8 @@ interface SecurityContextType {
   /** Hours after a manual PIN entry during which biometric unlock is allowed. */
   pinEveryHours: number;
   setPinEveryHours: (hours: number) => void;
-  setAutoLock: (v: AutoLock) => void;
+  /** Resolves once stored. */
+  setAutoLock: (v: AutoLock) => Promise<void>;
   hideInSwitcher: boolean;
   setHideInSwitcher: (v: boolean) => void;
   /** Opt-in: check passwords against known breaches (sends a 5-char hash prefix online). */
@@ -45,7 +43,7 @@ const SecurityContext = createContext<SecurityContextType | undefined>(
 );
 
 export function SecurityProvider({ children }: { children: ReactNode }) {
-  const [autoLock, setAutoLockState] = useState<AutoLock>("1min");
+  const [autoLock, setAutoLockState] = useState<AutoLock>(DEFAULT_AUTO_LOCK);
   const [reviewBeforeSaving, setReviewState] = useState(false);
   const [pinEveryHours, setPinEveryState] = useState(DEFAULT_PIN_EVERY_HOURS);
   const [hideInSwitcher, setHideState] = useState(true);
@@ -56,9 +54,7 @@ export function SecurityProvider({ children }: { children: ReactNode }) {
       setReviewState(review[1] === "true");
       if (isPinEveryHours(Number(pinEvery[1]))) setPinEveryState(Number(pinEvery[1]));
       setBreachState(breach[1] === "true");
-      if (AUTO_LOCK_OPTIONS.some((o) => o.value === lock[1])) {
-        setAutoLockState(lock[1] as AutoLock);
-      }
+      setAutoLockState(autoLockOption(lock[1]).value);
       if (hide[1] !== null) {
         setHideState(hide[1] === "true");
       }
@@ -75,7 +71,7 @@ export function SecurityProvider({ children }: { children: ReactNode }) {
 
   const setAutoLock = (v: AutoLock) => {
     setAutoLockState(v);
-    AsyncStorage.setItem(AUTO_LOCK_KEY, v);
+    return AsyncStorage.setItem(AUTO_LOCK_KEY, v);
   };
   const setHideInSwitcher = (v: boolean) => {
     setHideState(v);

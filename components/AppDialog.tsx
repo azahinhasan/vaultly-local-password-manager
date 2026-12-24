@@ -1,6 +1,6 @@
 import { BORDER_WIDTH, RADIUS } from "@/constants/theme";
 import { useThemeColors } from "@/hooks/use-theme-colors";
-import { Modal, Pressable, StyleSheet, Text, View } from "react-native";
+import { Modal, Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { NeoBrutalCard } from "./NeoBrutalCard";
 
 const HIGHLIGHT_COLOR = "#F97316";
@@ -32,6 +32,7 @@ export function AppDialog({
   onDismiss,
 }: AppDialogProps) {
   const colors = useThemeColors();
+  const { height } = useWindowDimensions();
 
   return (
     <Modal
@@ -61,29 +62,31 @@ export function AppDialog({
             )}
           </View>
 
-          {options.map((option, index) => (
-            <View key={index}>
-              <View
-                style={[styles.separator, { backgroundColor: colors.border }]}
-              />
-              <Pressable
-                style={styles.option}
-                onPress={() => {
-                  onDismiss();
-                  option.onPress?.();
-                }}
-              >
-                <Text
-                  style={[
-                    styles.optionText,
-                    { color: option.destructive ? colors.error : colors.accent },
-                  ]}
+          <ScrollView style={[styles.options, { maxHeight: height * 0.6 }]} bounces={false}>
+            {options.map((option, index) => (
+              <View key={index}>
+                <View
+                  style={[styles.separator, { backgroundColor: colors.border }]}
+                />
+                <Pressable
+                  style={styles.option}
+                  onPress={() => {
+                    onDismiss();
+                    option.onPress?.();
+                  }}
                 >
-                  {option.label}
-                </Text>
-              </Pressable>
-            </View>
-          ))}
+                  <Text
+                    style={[
+                      styles.optionText,
+                      { color: option.destructive ? colors.error : colors.accent },
+                    ]}
+                  >
+                    {option.label}
+                  </Text>
+                </Pressable>
+              </View>
+            ))}
+          </ScrollView>
         </NeoBrutalCard>
       </Pressable>
     </Modal>
@@ -125,6 +128,9 @@ const styles = StyleSheet.create({
     fontWeight: "700",
     textAlign: "center",
     lineHeight: 20,
+  },
+  options: {
+    flexGrow: 0,
   },
   separator: {
     height: BORDER_WIDTH,

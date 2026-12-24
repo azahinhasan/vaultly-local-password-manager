@@ -27,7 +27,9 @@ import {
   onMainPinOk,
   onMainPinWrong,
 } from "../utils/self-destruct";
-import { AUTO_LOCK_OPTIONS, useSecurity } from "./SecurityContext";
+import { forgetVaultKey, keepVaultKey, readKeptVaultKey } from "../utils/keep-unlocked";
+import { autoLockOption } from "../utils/pin-policy";
+import { useSecurity } from "./SecurityContext";
 
 interface UnlockResult {
   success: boolean;
@@ -55,6 +57,9 @@ interface AuthContextType {
   lock: () => void;
 }
 
+/** How often to check whether the "after unlocking" time is up while the app is open. */
+const KEEP_CHECK_MS = 30_000;
+
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -65,16 +70,38 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [lockedUntil, setLockedUntil] = useState<number | null>(null);
   const [vaultKey, setVaultKey] = useState<Uint8Array | null>(null);
 
-  const { autoLock } = useSecurity();
+  const { autoLock, setAutoLock } = useSecurity();
 
   const lock = () => {
     setVaultKey(null);
     setIsAuthenticated(false);
+    forgetVaultKey().catch(() => {});
   };
 
-  // Auto-lock: once the app has been in the background for the chosen time.
+  /** Every unlock ends here. The key is kept first, so the expiry check never finds it missing. */
+  const openVault = async (key: Uint8Array) => {
+    await setAutoLock(await keepVaultKey(key));
+    setVaultKey(key);
+    setIsAuthenticated(true);
+  };
+
+  // Auto-lock: once the time since unlocking is up, or once the app has been
+  // in the background for the chosen time.
   useEffect(() => {
-    const delay = AUTO_LOCK_OPTIONS.find((o) => o.value === autoLock)!.ms;
+    const { ms: delay = 0, keepHours } = autoLockOption(autoLock);
+    if (keepHours) {
+      const check = async () => {
+        if (!(await readKeptVaultKey())) lock();
+      };
+      const timer = setInterval(check, KEEP_CHECK_MS);
+      const sub = AppState.addEventListener("change", (state) => {
+        if (state === "active") check(); // timers may not run in the background
+      });
+      return () => {
+        clearInterval(timer);
+        sub.remove();
+      };
+    }
     let backgroundedAt: number | null = null;
     const sub = AppState.addEventListener("change", (state) => {
       if (state === "background") {
@@ -108,6 +135,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setLockedUntil(
         storedLockedUntil ? parseInt(storedLockedUntil, 10) : null,
       );
+
+      // Still within the chosen time after the last unlock: no PIN needed.
+      const kept = pinHash && pinSalt ? await readKeptVaultKey() : null;
+      if (kept) {
+        await applyPendingDeletions(kept);
+        setVaultKey(kept);
+        setIsAuthenticated(true);
+      } else {
+        await forgetVaultKey();
+      }
     } catch (error) {
       if (__DEV__) console.error("Error checking PIN setup:", error);
     } finally {
@@ -136,9 +173,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await saveEncryptedVault([], key);
       await markPinEntered();
 
-      setVaultKey(key);
+      await openVault(key);
       setIsPinSetup(true);
-      setIsAuthenticated(true);
     } catch (error) {
       if (__DEV__) console.error("Error setting up PIN:", error);
       throw error;
@@ -163,8 +199,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
       if (isValid) {
         const key = deriveVaultKey(pin, pinSalt);
-        setVaultKey(key);
-        setIsAuthenticated(true);
+        await openVault(key);
         setFailedAttempts(0);
         setLockedUntil(null);
         await SecureStore.deleteItemAsync("pinFailedAttempts");
@@ -211,8 +246,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return false;
     }
     await applyPendingDeletions(key);
-    setVaultKey(key);
-    setIsAuthenticated(true);
+    await openVault(key);
     return true;
   };
 
@@ -263,6 +297,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const newHash = hashPin(newPin, newSalt);
       const newKey = deriveVaultKey(newPin, newSalt);
 
+      await forgetVaultKey(); // the old key stops working here
       await saveEncryptedVault(currentVault, newKey);
       await rekeyBackupCode(vaultKey, newKey); // the emergency kit's code is locked with the vault key too
       await SecureStore.setItemAsync("pinHash", newHash);
@@ -273,7 +308,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await disableBiometric();
       await markPinEntered();
 
-      setVaultKey(newKey);
+      await openVault(newKey);
       setFailedAttempts(0);
       setLockedUntil(null);
 
