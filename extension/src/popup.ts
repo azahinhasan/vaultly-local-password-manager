@@ -404,9 +404,9 @@ function sectionTabs(everything: Entry[]) {
   const main = h(
     "div",
     { class: "tabs" },
-    tab(`Logins${count(logins.length)}`, section === "login", go("login"), ICONS.key),
-    tab("Wallet", section === "wallet", go("wallet"), ICONS.wallet, `Wallet${count(everything.length - logins.length)}`),
-    tab("Authenticator", section === "codes", go("codes"), ICONS.clock, `Authenticator${count(logins.filter((e) => e.totp).length)}`),
+    tab("", section === "login", go("login"), ICONS.key, `Logins${count(logins.length)}`),
+    tab("", section === "wallet", go("wallet"), ICONS.wallet, `Wallet${count(everything.length - logins.length)}`),
+    tab("", section === "codes", go("codes"), ICONS.clock, `Authenticator${count(logins.filter((e) => e.totp).length)}`),
   );
   if (section !== "wallet") return [main];
   const sub = h(
