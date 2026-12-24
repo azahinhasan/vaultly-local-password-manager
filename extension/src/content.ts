@@ -26,47 +26,43 @@ root.append(
     "",
     `:host { all: initial; }
   /* Light by default; dark when the system/browser theme is dark (not the site's own theme). */
-  .box { --surface: #fff; --text: #111; --sub: #555; --line: #111; --accent: #00E5A0; --on-accent: #111; --soft: #eee; --error: #d93838;
-    position: fixed; z-index: 2147483647; font: 14px system-ui, sans-serif; color: var(--text); color-scheme: light;
-    background: var(--surface); border: 2px solid var(--line); border-radius: 10px; box-shadow: 4px 4px 0 var(--line); overflow: hidden; }
+  .box { --bg: #FFEBD9; --text: #33130A; --muted: #7A4B38; --surface: #FFFFFF; --accent: #FF7A2E; --on-accent: #33130A; --soft: #FFCDA3; --on-soft: #33130A; --primary: #33130A; --on-primary: #FFFFFF; --chip: #FFEBD9; --danger: #A3260B;
+    box-sizing: border-box; position: fixed; z-index: 2147483647; font: 500 14px/1.35 system-ui, sans-serif; color: var(--text); color-scheme: light;
+    /* The ring keeps it apart from a page of the same colour. */
+    background: var(--surface); border: 4px solid var(--bg); border-radius: 20px; overflow: hidden; }
   @media (prefers-color-scheme: dark) {
-    .box { --surface: #272727; --text: #F3EEE4; --sub: #A39E94; --line: #F3EEE4; --on-accent: #00140D; --soft: #3a3a3a; --error: #FF6B5E;
+    .box { --bg: #150B06; --text: #FFF1E6; --muted: #D1AD98; --surface: #2A1810; --accent: #FF7A2E; --on-accent: #2A1006; --soft: #FFCDA3; --on-soft: #2A1006; --primary: #FF7A2E; --on-primary: #2A1006; --chip: #4A2817; --danger: #FF9C85;
       color-scheme: dark; }
   }
-  .row { display: block; width: 100%; padding: 6px 10px; border: 0; background: none; text-align: left;
+  .row { display: block; width: 100%; padding: 7px 10px; border: 0; border-radius: 11px; background: none; text-align: left;
     cursor: pointer; font: inherit; color: inherit; }
-  /* Rows are 42px (6+16+14+6), so 210px shows 5 and the rest scroll. */
-  .drop { font-size: 13px; border-radius: 8px; box-shadow: 3px 3px 0 var(--line);
-    max-height: 210px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
-  .drop .row b { font-size: 13px; line-height: 16px; font-weight: 700; }
-  .drop .row span { font-size: 11px; line-height: 14px; }
-  .drop .row b, .drop .row span { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .drop .note { padding: 8px 10px; font-size: 12px; }
-  .row:hover, .row:focus { background: var(--accent); color: var(--on-accent); outline: none; }
+  /* Rows are 50px (7+18+18+7), so 5 show and the rest scroll. */
+  .drop { border-radius: 15px; max-height: 258px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+  .row b, .row span { display: block; line-height: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .row b { font-weight: 700; }
+  .row span, .note { color: var(--muted); }
+  .row:hover, .row:focus { background: var(--soft); color: var(--on-soft); outline: none; }
   .row:hover span, .row:focus span { color: inherit; }
   .dots { letter-spacing: 1px; }
-  .row b { display: block; font-weight: 800; }
-  .row span, .note { color: var(--sub); font-size: 12px; }
   .note { padding: 10px 12px; }
-  .bar { top: 16px; right: 16px; width: 340px; padding: 14px; animation: slide-in .25s ease-out; }
+  .bar { top: 16px; right: 16px; width: 372px; max-width: calc(100vw - 32px); padding: 14px; animation: slide-in .25s ease-out; }
   .bar.leaving { animation: slide-out .25s ease-in forwards; }
-  .warn { left: calc(50% - 190px); right: auto; width: 380px; border-color: var(--error); box-shadow: 4px 4px 0 var(--error); }
-  .warn .head p { font-weight: 600; }
-  .warn .head p b { display: block; color: var(--error); font-weight: 900; margin-bottom: 4px; }
-  .btn.danger { background: var(--error); border-color: var(--error); color: #fff; }
+  .warn { left: max(16px, calc(50% - 206px)); right: auto; width: 412px; border-color: var(--danger); }
+  .warn .head p { font-weight: 500; }
+  .warn .head p b { display: block; color: var(--danger); font-size: 16px; font-weight: 700; margin-bottom: 4px; }
   .head { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 12px; }
-  .head p { flex: 1; margin: 0; font-weight: 700; }
-  .x { flex: none; width: 26px; height: 26px; margin: -4px -4px 0 0; border: 0; border-radius: 6px; background: none;
-    font: 700 18px/1 system-ui; color: var(--sub); cursor: pointer; }
-  .x:hover, .x:focus-visible { background: var(--soft); color: var(--text); outline: none; }
+  .head p { flex: 1; margin: 0; font-size: 15px; font-weight: 700; overflow-wrap: anywhere; }
+  .x { flex: none; width: 32px; height: 32px; margin: -6px -6px 0 0; border: 0; border-radius: 11px; background: none;
+    font: 700 20px/1 system-ui; color: var(--text); cursor: pointer; }
+  .x:hover { background: var(--chip); }
+  .x:focus-visible, .btn:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
   .actions { display: flex; flex-wrap: wrap; gap: 8px; }
-  .btn { padding: 7px 12px; border: 2px solid var(--line); border-radius: 8px; font: 800 13px system-ui;
-    background: var(--surface); color: var(--text); cursor: pointer; }
-  .btn:active { transform: translate(1px, 1px); }
-  .btn.primary { background: var(--accent); color: var(--on-accent); }
-  .btn.quiet { border-color: transparent; color: var(--sub); padding-inline: 6px; }
-  .done { display: flex; align-items: center; gap: 12px; font-weight: 800; }
-  .check { flex: none; width: 34px; height: 34px; border-radius: 50%; background: var(--accent); border: 2px solid var(--line);
+  .btn { min-height: 40px; padding: 8px 14px; border: 0; border-radius: 15px; font: 700 14px system-ui;
+    background: var(--chip); color: var(--text); cursor: pointer; }
+  .btn.primary, .btn.danger { background: var(--primary); color: var(--on-primary); }
+  .btn.quiet { background: none; color: var(--muted); padding-inline: 6px; }
+  .done { display: flex; align-items: center; gap: 12px; font-size: 15px; font-weight: 700; }
+  .check { flex: none; width: 36px; height: 36px; border-radius: 14px; background: var(--accent);
     display: grid; place-items: center; animation: pop .35s cubic-bezier(.2, 1.6, .4, 1); }
   .check path { fill: none; stroke: var(--on-accent); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round;
     stroke-dasharray: 24; stroke-dashoffset: 24; animation: draw .3s .2s ease-out forwards; }

@@ -145,19 +145,25 @@ function ask(
   });
 }
 
-// 24×24 stroke icons (Feather, MIT).
+// 24×24 stroke icons (Lucide, ISC: fonts/LICENSE-Lucide.txt).
 const ICONS = {
-  add: "M12 5v14M5 12h14",
-  settings:
-    "M9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1 0 2.83 2 2 0 0 1-2.83 0l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-2 2 2 2 0 0 1-2-2v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83 0 2 2 0 0 1 0-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1-2-2 2 2 0 0 1 2-2h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 0-2.83 2 2 0 0 1 2.83 0l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 2-2 2 2 0 0 1 2 2v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 0 2 2 0 0 1 0 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 2 2 2 2 0 0 1-2 2h-.09a1.65 1.65 0 0 0-1.51 1z",
-  eye: "M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8zM9 12a3 3 0 1 0 6 0a3 3 0 1 0-6 0",
-  eyeOff:
-    "M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24M1 1l22 22",
-  shield: "M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z",
-  lock: "M5 11h14a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2zM7 11V7a5 5 0 0 1 10 0v4",
-  key: "M21 2l-2 2m-7.61 7.61a5.5 5.5 0 1 1-7.778 7.778 5.5 5.5 0 0 1 7.777-7.777zm0 0L15.5 7.5m0 0l3 3L22 7l-3-3m-3.5 3.5L19 4",
-  wallet: "M3 5h18a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2zM1 10h22",
-  clock: "M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20zM12 6v6l4 2",
+  add: "M5 12h14M12 5v14",
+  settings: "M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915M9 12a3 3 0 1 0 6 0a3 3 0 1 0 -6 0",
+  eye: "M2.062 12.348a1 1 0 0 1 0-.696 10.75 10.75 0 0 1 19.876 0 1 1 0 0 1 0 .696 10.75 10.75 0 0 1-19.876 0M9 12a3 3 0 1 0 6 0a3 3 0 1 0 -6 0",
+  eyeOff: "M10.733 5.076a10.744 10.744 0 0 1 11.205 6.575 1 1 0 0 1 0 .696 10.8 10.8 0 0 1-1.444 2.49M14.084 14.158a3 3 0 0 1-4.242-4.242M17.479 17.499a10.75 10.75 0 0 1-15.417-5.151 1 1 0 0 1 0-.696 10.75 10.75 0 0 1 4.446-5.143M2 2l20 20",
+  shield: "M20 13c0 5-3.5 7.5-7.66 8.95a1 1 0 0 1-.67-.01C7.5 20.5 4 18 4 13V6a1 1 0 0 1 1-1c2 0 4.5-1.2 6.24-2.72a1.17 1.17 0 0 1 1.52 0C14.51 3.81 17 5 19 5a1 1 0 0 1 1 1z",
+  lock: "M5 11h14a2 2 0 0 1 2 2v7a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-7a2 2 0 0 1 2 -2zM7 11V7a5 5 0 0 1 10 0v4",
+  lockKeyhole: "M11 16a1 1 0 1 0 2 0a1 1 0 1 0 -2 0M5 10h14a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-14a2 2 0 0 1 -2 -2v-8a2 2 0 0 1 2 -2zM7 10V7a5 5 0 0 1 10 0v3",
+  key: "M2.586 17.414A2 2 0 0 0 2 18.828V21a1 1 0 0 0 1 1h3a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h1a1 1 0 0 0 1-1v-1a1 1 0 0 1 1-1h.172a2 2 0 0 0 1.414-.586l.814-.814a6.5 6.5 0 1 0-4-4zM16 7.5a0.5 0.5 0 1 0 1 0a0.5 0.5 0 1 0 -1 0",
+  wallet: "M19 7V4a1 1 0 0 0-1-1H5a2 2 0 0 0 0 4h15a1 1 0 0 1 1 1v4h-3a2 2 0 0 0 0 4h3a1 1 0 0 0 1-1v-2a1 1 0 0 0-1-1M3 5v14a2 2 0 0 0 2 2h15a1 1 0 0 0 1-1v-4",
+  clock: "M2 12a10 10 0 1 0 20 0a10 10 0 1 0 -20 0M12 6v6l4 2",
+  search: "m21 21-4.34-4.34M3 11a8 8 0 1 0 16 0a8 8 0 1 0 -16 0",
+  chevron: "m6 9 6 6 6-6",
+  phone: "M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1 -2 2h-8a2 2 0 0 1 -2 -2v-16a2 2 0 0 1 2 -2zM12 18h.01",
+  autofill: "M12 20h-1a2 2 0 0 1-2-2 2 2 0 0 1-2 2H6M13 8h7a2 2 0 0 1 2 2v4a2 2 0 0 1-2 2h-7M5 16H4a2 2 0 0 1-2-2v-4a2 2 0 0 1 2-2h1M6 4h1a2 2 0 0 1 2 2 2 2 0 0 1 2-2h1M9 6v12",
+  backup: "M12 13v8M5 16.75A7 7 0 1 1 15.71 9h1.79a4.5 4.5 0 0 1 1.5 8.742M9 16l3-3 3 3",
+  download: "M12 15V3M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5",
+  trash: "M10 11v6M14 11v6M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2",
 };
 
 function svgIcon(d: string) {
@@ -180,6 +186,19 @@ const iconButton = (d: string, label: string, onclick: () => void) => {
   );
   b.setAttribute("aria-label", label);
   return b;
+};
+
+/** First letter of a name in a rounded square; blurred along with the name. */
+const avatar = (name: string) => {
+  const a = h("span", { class: "avatar" }, h("span", { class: "secret" }, (Array.from(name.trim())[0] ?? "?").toUpperCase()));
+  a.setAttribute("aria-hidden", "true");
+  return a;
+};
+const protectedNote = (text: string) => h("span", { class: "with-icon" }, svgIcon(ICONS.lockKeyhole), text);
+/** A search box with its icon, for the top of a list tile. */
+const searchRow = (search: HTMLInputElement) => {
+  search.setAttribute("aria-label", search.placeholder);
+  return h("label", { class: "search" }, svgIcon(ICONS.search), search);
 };
 
 async function activeTab() {
@@ -367,9 +386,13 @@ const TAB_LABELS: Record<ItemKind | "login", string> = { login: "Logins", card: 
 
 /** Logins / Wallet (cards, addresses, notes) / Authenticator, plus the wallet's own tabs. */
 function sectionTabs(everything: Entry[]) {
-  const tab = (label: string, selected: boolean, onclick: () => void, icon?: string) => {
+  const tab = (label: string, selected: boolean, onclick: () => void, icon?: string, name?: string) => {
     const b = h("button", { class: "tab", onclick }, icon ? svgIcon(icon) : "", label);
-    b.setAttribute("aria-selected", String(selected));
+    b.setAttribute("aria-pressed", String(selected));
+    if (name) {
+      b.title = name;
+      b.setAttribute("aria-label", name);
+    }
     return b;
   };
   const go = (s: Section) => () => {
@@ -382,8 +405,8 @@ function sectionTabs(everything: Entry[]) {
     "div",
     { class: "tabs" },
     tab(`Logins${count(logins.length)}`, section === "login", go("login"), ICONS.key),
-    tab(`Wallet${count(everything.length - logins.length)}`, section === "wallet", go("wallet"), ICONS.wallet),
-    tab(`Authenticator${count(logins.filter((e) => e.totp).length)}`, section === "codes", go("codes"), ICONS.clock),
+    tab("Wallet", section === "wallet", go("wallet"), ICONS.wallet, `Wallet${count(everything.length - logins.length)}`),
+    tab("Authenticator", section === "codes", go("codes"), ICONS.clock, `Authenticator${count(logins.filter((e) => e.totp).length)}`),
   );
   if (section !== "wallet") return [main];
   const sub = h(
@@ -420,6 +443,8 @@ async function listView(message = "") {
     placeholder: `Search ${entries.length} ${TAB_LABELS[listKind].toLowerCase()}`,
   });
   const list = h("div", { class: "list" });
+  const hero = h("div", { class: "hero" });
+  const body = h("div", { class: "stack" });
 
   // Site names and usernames are blurred until hovered, unless the user turned that off (on by default).
   let showDetails = !!(await chrome.storage.local.get("showDetails"))
@@ -430,7 +455,7 @@ async function listView(message = "") {
     applyDetails();
   });
   const applyDetails = () => {
-    list.classList.toggle("blur", !showDetails);
+    body.classList.toggle("blur", !showDetails);
     const label = showDetails
       ? "Blur sites and usernames until I hover"
       : "Always show sites and usernames";
@@ -452,14 +477,43 @@ async function listView(message = "") {
   const open = async (e: Entry) =>
     (await unlockEntry(e)) ? (e.kind ? itemView(e, e.kind) : editView(e)) : listView();
 
+  // The open site's first login gets the big tile.
+  const top = section === "login" ? matches[0] : undefined;
+  if (top) {
+    const login = loginOf(top);
+    hero.append(
+      h(
+        "button",
+        { class: "hero-main", onclick: () => open(top) },
+        h("b", {}, h("span", { class: "secret" }, top.platform)),
+        h(
+          "span",
+          {},
+          top.requirePin ? protectedNote("Protected · PIN required") : h("span", { class: "secret" }, login || "No username"),
+          ", saved for this site",
+          top.noSync ? " · not synced" : "",
+        ),
+      ),
+      h(
+        "div",
+        { class: "actions" },
+        !!login && h("button", { class: "btn paper", textContent: "User", title: "Copy username", onclick: () => copy(top, "Username", login) }),
+        h("button", { class: "btn strong", textContent: "Pass", title: "Copy password", onclick: () => copy(top, "Password", top.password) }),
+      ),
+    );
+  }
+
   const render = () => {
     const q = search.value.trim().toLowerCase();
+    hero.hidden = !top || !!q; // while searching, it's an ordinary row
     // Protected logins match by name only, so searching can't reveal their details (as in the app).
-    const shown = sorted.filter((e) =>
-      (e.requirePin
-        ? [e.platform]
-        : [e.platform, e.username, e.email, e.phone, e.website]
-      ).some((v) => v?.toLowerCase().includes(q)),
+    const shown = sorted.filter(
+      (e) =>
+        (q || e !== top) &&
+        (e.requirePin
+          ? [e.platform]
+          : [e.platform, e.username, e.email, e.phone, e.website]
+        ).some((v) => v?.toLowerCase().includes(q)),
     );
     list.replaceChildren(
       ...shown.map((e) => {
@@ -474,28 +528,30 @@ async function listView(message = "") {
           return h(
             "div",
             { class: "entry" },
+            avatar(e.platform),
             h(
               "button",
               { class: "entry-main", onclick: () => open(e) },
               h("b", {}, h("span", { class: "secret" }, e.platform)),
-              h("span", { class: e.requirePin ? "" : "secret" }, e.requirePin ? "🔒 Protected · PIN required" : itemSummary(e), e.noSync ? " · not synced" : ""),
+              h("span", { class: e.requirePin ? "" : "secret" }, e.requirePin ? protectedNote("Protected · PIN required") : itemSummary(e), e.noSync ? " · not synced" : ""),
             ),
             copyBtn,
           );
         }
         const login = loginOf(e);
         const sub = e.requirePin
-          ? "🔒 Protected · PIN required"
+          ? protectedNote("Protected · PIN required")
           : login || "No username";
         return h(
           "div",
           { class: "entry" },
+          avatar(e.platform),
           h(
             "button",
             { class: "entry-main", onclick: () => open(e) },
             h(
               "b",
-              {},
+              { class: matches.includes(e) ? "wrap" : "" },
               h("span", { class: "secret" }, e.platform),
               matches.includes(e) ? " · this site" : "",
             ),
@@ -521,7 +577,7 @@ async function listView(message = "") {
           }),
         );
       }),
-      shown.length
+      shown.length || (top && !q)
         ? ""
         : h(
             "p",
@@ -536,6 +592,7 @@ async function listView(message = "") {
   };
   search.oninput = render;
   render();
+  body.append(hero, status, h("div", { class: "tile" }, searchRow(search), list));
 
   show(
     topBar(
@@ -546,9 +603,7 @@ async function listView(message = "") {
       status,
     ),
     ...sectionTabs(everything),
-    search,
-    status,
-    list,
+    body,
   );
 }
 
@@ -596,11 +651,12 @@ async function codesView(everything: Entry[], message = "") {
     const row = h(
       "div",
       { class: "entry" },
+      avatar(e.platform),
       h(
         "button",
         { class: "entry-main", onclick: async () => ((await unlockEntry(e)) ? editView(e) : listView()) },
         h("b", {}, h("span", { class: "secret" }, e.platform)),
-        h("span", { class: e.requirePin ? "" : "secret" }, e.requirePin ? "🔒 Protected" : loginOf(e) || "No username", e.totpSync ? " · from phone" : " · this browser only"),
+        h("span", { class: e.requirePin ? "" : "secret" }, e.requirePin ? protectedNote("Protected") : loginOf(e) || "No username", e.totpSync ? " · from phone" : " · this browser only"),
       ),
       h("div", { class: "code-box" }, code, left),
       copy,
@@ -631,7 +687,7 @@ async function codesView(everything: Entry[], message = "") {
     topBar(iconButton(ICONS.add, "Add a 2FA code to a login", () => pickLoginForCode(everything)), h("span"), status),
     ...sectionTabs(everything),
     status,
-    list,
+    h("div", { class: "tile" }, list),
   ];
   show(...screen);
   tick();
@@ -652,11 +708,12 @@ function pickLoginForCode(everything: Entry[]) {
         h(
           "div",
           { class: "entry" },
+          avatar(e.platform),
           h(
             "button",
             { class: "entry-main", onclick: async () => ((await unlockEntry(e)) ? editView(e, null, true) : listView()) },
             h("b", {}, e.platform),
-            h("span", {}, e.requirePin ? "🔒 Protected" : loginOf(e) || "No username"),
+            h("span", {}, e.requirePin ? protectedNote("Protected") : loginOf(e) || "No username"),
           ),
         ),
       ),
@@ -668,8 +725,7 @@ function pickLoginForCode(everything: Entry[]) {
   show(
     h("h1", {}, "Add a 2FA code"),
     h("p", { class: "hint" }, "Which login is it for? Not saved yet? Add the login first."),
-    search,
-    list,
+    h("div", { class: "tile" }, searchRow(search), list),
     h("div", { class: "actions" }, h("button", { class: "btn", textContent: "Cancel", onclick: () => listView() })),
   );
 }
@@ -1215,7 +1271,8 @@ async function backupGroup(message: string) {
     }
   };
 
-  return group(
+  const card = group(
+    ICONS.backup,
     "Backup",
     `Last backup: ${backupAge(info.lastBackupAt)}`,
     h(
@@ -1228,17 +1285,19 @@ async function backupGroup(message: string) {
     file,
     msg,
   );
+  if (!info.lastBackupAt) card.classList.add("accent");
+  return card;
 }
 
 /**
  * A collapsible Settings card. They share a name, so opening one closes the
  * others (Chrome 120+); older browsers just let several stay open.
  */
-function group(title: string, summary: string, ...body: (Node | string)[]) {
+function group(icon: string, title: string, summary: string, ...body: (Node | string)[]) {
   const d = h(
     "details",
     { class: "group" },
-    h("summary", {}, h("span", {}, title, h("small", {}, summary))),
+    h("summary", {}, svgIcon(icon), h("span", {}, title, h("small", {}, summary)), svgIcon(ICONS.chevron)),
     h("div", { class: "body" }, ...body),
   );
   d.setAttribute("name", "settings");
@@ -1302,13 +1361,12 @@ async function healthView() {
     }
   };
 
-  const tone = report.score >= 80 ? "good" : report.score >= 50 ? "fair" : "poor";
   show(
-    h("div", { class: "top" }, h("h1", {}, "Password health"), h("button", { class: "btn", textContent: "Back", onclick: () => listView() })),
+    h("div", { class: "top" }, h("h1", {}, "Password health"), h("button", { class: "btn strong", textContent: "Back", onclick: () => listView() })),
     h(
       "div",
       { class: "score-card" },
-      h("span", { class: `score ${tone}` }, String(report.score)),
+      h("span", { class: "score" }, String(report.score)),
       h(
         "div",
         {},
@@ -1514,6 +1572,7 @@ async function settingsView(backupMessage = "") {
   };
 
   const danger = group(
+    ICONS.trash,
     "Delete all logins",
     "Removes every login from this browser",
     h(
@@ -1535,13 +1594,14 @@ async function settingsView(backupMessage = "") {
       { class: "top" },
       h("h1", {}, "Settings"),
       h("button", {
-        class: "btn",
+        class: "btn strong",
         textContent: "Back",
         onclick: () => listView(),
       }),
     ),
 
     group(
+      ICONS.lock,
       "Security",
       "When Vaultly locks, master password",
       keep.el,
@@ -1564,12 +1624,14 @@ async function settingsView(backupMessage = "") {
     ),
 
     group(
+      ICONS.phone,
       "Sync with your phone",
       "Pair, sync now, automatic or manual",
       syncBox,
     ),
 
     group(
+      ICONS.autofill,
       "Autofill & saving",
       "Use Vaultly instead of the browser, sites never to save",
       option(
@@ -1629,6 +1691,7 @@ async function settingsView(backupMessage = "") {
     backup,
 
     group(
+      ICONS.download,
       "Import & clean up",
       "From Chrome or Brave (CSV), remove duplicates",
       h(
@@ -1765,7 +1828,7 @@ async function renderSync(box: HTMLElement) {
       };
       box.replaceChildren(
         h("p", { class: "hint" }, "Your phone should show the same code:"),
-        h("p", { class: "code" }, `${code.slice(0, 3)} ${code.slice(3)}`),
+        h("p", { class: "pair-code" }, `${code.slice(0, 3)} ${code.slice(3)}`),
         h(
           "p",
           { class: "hint" },
