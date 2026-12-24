@@ -25,19 +25,19 @@ root.append(
     "style",
     "",
     `:host { all: initial; }
-  /* Light by default; dark when the system/browser theme is dark (not the site's own theme). */
-  .box { --bg: #FFEBD9; --text: #33130A; --muted: #7A4B38; --surface: #FFFFFF; --accent: #FF7A2E; --on-accent: #33130A; --soft: #FFCDA3; --on-soft: #33130A; --primary: #33130A; --on-primary: #FFFFFF; --chip: #FFEBD9; --danger: #A3260B;
-    box-sizing: border-box; position: fixed; z-index: 2147483647; font: 500 14px/1.35 system-ui, sans-serif; color: var(--text); color-scheme: light;
-    /* The ring keeps it apart from a page of the same colour. */
-    background: var(--surface); border: 4px solid var(--bg); border-radius: 20px; overflow: hidden; }
-  @media (prefers-color-scheme: dark) {
-    .box { --bg: #150B06; --text: #FFF1E6; --muted: #D1AD98; --surface: #2A1810; --accent: #FF7A2E; --on-accent: #2A1006; --soft: #FFCDA3; --on-soft: #2A1006; --primary: #FF7A2E; --on-primary: #2A1006; --chip: #4A2817; --danger: #FF9C85;
-      color-scheme: dark; }
-  }
+  /* The app's AMOLED mono theme, as in popup.css. */
+  .box { --bg: #000000; --text: #FFFFFF; --muted: #ABABAB; --surface: #121212; --accent: #C9C9C9; --on-accent: #111111; --soft: #3D3D3D; --on-soft: #FFFFFF; --primary: #C9C9C9; --on-primary: #111111; --chip: #262626; --danger: #FF9C85;
+    box-sizing: border-box; position: fixed; z-index: 2147483647; font: 500 14px/1.35 system-ui, sans-serif; color: var(--text); color-scheme: dark;
+    /* The black ring and thin grey line keep it apart from a page of any colour. */
+    background: var(--surface); border: 4px solid var(--bg); box-shadow: 0 0 0 1px #525252; border-radius: 20px; overflow: hidden; }
   .row { display: block; width: 100%; padding: 7px 10px; border: 0; border-radius: 11px; background: none; text-align: left;
     cursor: pointer; font: inherit; color: inherit; }
   /* Rows are 50px (7+18+18+7), so 5 show and the rest scroll. */
-  .drop { border-radius: 15px; max-height: 258px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
+  .drop { border-radius: 15px; max-height: 258px; overflow-y: auto; overscroll-behavior: contain; }
+  .drop::-webkit-scrollbar { width: 10px; }
+  .drop::-webkit-scrollbar-track { background: transparent; }
+  .drop::-webkit-scrollbar-thumb { min-height: 40px; border: 3px solid transparent; border-radius: 5px; background: var(--muted) content-box; }
+  .drop::-webkit-scrollbar-thumb:hover { background-color: var(--accent); }
   .row b, .row span { display: block; line-height: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .row b { font-weight: 700; }
   .row span, .note { color: var(--muted); }

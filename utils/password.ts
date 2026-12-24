@@ -20,14 +20,51 @@ export function passwordStrength(pw: string): number {
 export function generatePassword(
   randomBytes: (n: number) => Uint8Array,
   length = GENERATED_LENGTH,
+  chars = GENERATOR_CHARS,
 ): string {
-  const n = GENERATOR_CHARS.length;
+  const n = chars.length;
   const limit = 256 - (256 % n); // rejection sampling avoids modulo bias
   let out = "";
   while (out.length < length) {
     for (const b of randomBytes(length * 2)) {
-      if (b < limit && out.length < length) out += GENERATOR_CHARS[b % n];
+      if (b < limit && out.length < length) out += chars[b % n];
     }
   }
   return out;
 }
+
+export const CHAR_SETS = {
+  upper: "ABCDEFGHIJKLMNOPQRSTUVWXYZ",
+  lower: "abcdefghijklmnopqrstuvwxyz",
+  digits: "0123456789",
+  symbols: "!@#$%^&*-_=+?",
+};
+export type CharSet = keyof typeof CHAR_SETS;
+export const MIN_LENGTH = 8;
+export const MAX_LENGTH = 64;
+
+export interface PasswordOptions {
+  length: number;
+  /** At least one. */
+  sets: CharSet[];
+  /** Leave out characters that look alike: 0/O/o, 1/l/I/i. */
+  avoidLookalikes: boolean;
+}
+
+/** A password from the chosen kinds of characters, with at least one of each. */
+export function generateCustomPassword(randomBytes: (n: number) => Uint8Array, o: PasswordOptions): string {
+  if (!o.sets.length || o.length < o.sets.length) throw new Error("Nothing to build a password from");
+  const sets = o.sets.map((s) => (o.avoidLookalikes ? CHAR_SETS[s].replace(/[0Oo1lIi]/g, "") : CHAR_SETS[s]));
+  // Drawing again until every kind is in keeps each password equally likely.
+  for (;;) {
+    const pw = generatePassword(randomBytes, o.length, sets.join(""));
+    if (sets.every((s) => [...pw].some((c) => s.includes(c)))) return pw;
+  }
+}
+
+/**
+ * Passwords that Generate replaced, for Undo, newest last. One that was itself
+ * just generated isn't kept, so pressing it many times is undone in one step.
+ */
+export const keepReplaced = (replaced: string[], current: string, lastGenerated: string): string[] =>
+  current && current !== lastGenerated ? [...replaced, current] : replaced;

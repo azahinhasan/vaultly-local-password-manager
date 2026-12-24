@@ -14,7 +14,7 @@ A free, offline password manager for Android, with a browser extension for Chrom
 - **Wallet:** cards, addresses and secure notes, kept in the same encrypted vault.
 - **Authenticator:** 2FA codes (TOTP) for your logins. Add one by scanning the site's QR code.
 - **Password history:** the last 5 passwords of each login are kept, in case a change goes wrong.
-- **Password generator:** strong random passwords in one tap.
+- **Password generator:** strong random passwords in one tap, with Undo if it replaced one by mistake. The extension also has a generator tab where you choose the length and characters.
 - **Organising:** custom platforms with your own names and colours, filters, and search.
 
 ### Security

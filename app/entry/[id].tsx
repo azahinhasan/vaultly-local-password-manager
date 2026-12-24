@@ -3,7 +3,7 @@ import { Avatar, Button, Field, Icon, IconButton, Press, Row, RowTile, ScreenHea
 import { KeyboardScroll } from "@/components/KeyboardScroll";
 import { PinPromptDialog } from "@/components/PinPromptDialog";
 import { PlatformSheet } from "@/components/PlatformSheet";
-import { GAP, PAGE } from "@/constants/theme";
+import { GAP, PAGE, RADIUS } from "@/constants/theme";
 import { useAuth } from "@/context/AuthContext";
 import { usePlatforms } from "@/context/PlatformsContext";
 import { useSecurity } from "@/context/SecurityContext";
@@ -19,6 +19,7 @@ import { TotpScanner } from "@/components/TotpScanner";
 import { parseTotp, totpCode, type TotpConfig } from "@/utils/totp";
 import {
   generatePassword,
+  keepReplaced,
   passwordStrength,
   STRENGTH_LABELS,
 } from "@/utils/password";
@@ -66,6 +67,9 @@ export default function EntryFormScreen() {
   const [pendingPin, setPendingPin] = useState("");
   const [pinError, setPinError] = useState("");
   const [showPassword, setShowPassword] = useState(false);
+  // What Generate replaced, so a tap by mistake can be undone.
+  const [replaced, setReplaced] = useState<string[]>([]);
+  const [lastGenerated, setLastGenerated] = useState("");
   const [history, setHistory] = useState<PasswordChange[]>([]);
   const [shownOld, setShownOld] = useState<number | null>(null);
   const [totp, setTotp] = useState<TotpConfig | null>(null);
@@ -174,12 +178,25 @@ export default function EntryFormScreen() {
 
   const strength = passwordStrength(password);
 
+  const generate = () => {
+    const next = generatePassword(Crypto.getRandomBytes);
+    setReplaced(keepReplaced(replaced, password, lastGenerated));
+    setLastGenerated(next);
+    setPassword(next);
+    setShowPassword(true);
+  };
+  const undoGenerate = () => {
+    setPassword(replaced[replaced.length - 1]);
+    setReplaced(replaced.slice(0, -1));
+    setShowPassword(false);
+  };
+
   const finish = (message: string) => {
     showSnackbar(message);
     setTimeout(() => router.back(), 700);
   };
 
-  const handleSave = async (skipBreachCheck = false) => {
+  const handleSave = async (replaceOk = false, skipBreachCheck = false) => {
     setError("");
     if (!entries) {
       return;
@@ -198,6 +215,21 @@ export default function EntryFormScreen() {
       return;
     }
 
+    // Generate replaced a password and it wasn't undone: make sure that was meant.
+    if (!replaceOk && replaced.length > 0 && password !== replaced[0]) {
+      setDialog({
+        title: "Replace your password?",
+        message: `You used the password generator, so ${isNew ? "the password you typed" : "your old password"} will be replaced with the new one.${
+          isNew ? "" : ` Make sure you also change it on ${platform}, or you may not be able to log in there.`
+        }`,
+        options: [
+          { label: "Replace and save", onPress: () => handleSave(true) },
+          { label: "Cancel" },
+        ],
+      });
+      return;
+    }
+
     if (breachAlerts && !skipBreachCheck) {
       setIsSaving(true);
       let count = 0;
@@ -211,7 +243,7 @@ export default function EntryFormScreen() {
         setDialog({
           title: "Password found in breaches",
           message: `This password appeared in ${count.toLocaleString()} known data breaches. Attackers try leaked passwords first, so consider choosing a different one.`,
-          options: [{ label: "Save anyway", onPress: () => handleSave(true) }],
+          options: [{ label: "Save anyway", onPress: () => handleSave(true, true) }],
         });
         return;
       }
@@ -371,7 +403,7 @@ export default function EntryFormScreen() {
     setDialog({
       title: "Delete entry?",
       message: "This will permanently delete the entry.",
-      options: [{ label: "Delete", destructive: true, onPress: handleDelete }],
+      options: [{ label: "Delete", destructive: true, onPress: handleDelete }, { label: "Cancel" }],
     });
   };
 
@@ -471,14 +503,9 @@ export default function EntryFormScreen() {
               />
             }
             right={
-              <Button
-                label="Generate"
-                kind="accent"
-                onPress={() => {
-                  setPassword(generatePassword(Crypto.getRandomBytes));
-                  setShowPassword(true);
-                }}
-              />
+              <Press fg="onAccent" onPress={generate} accessibilityLabel="Generate password" style={[styles.generate, { backgroundColor: colors.accent }]}>
+                <Icon name="dices" color="onAccent" />
+              </Press>
             }
             footer={
               showPassword ? (
@@ -502,6 +529,14 @@ export default function EntryFormScreen() {
               )
             }
           />
+          {replaced.length > 0 && (
+            <Tile style={styles.undo}>
+              <T style={styles.flex} accessibilityLiveRegion="polite">
+                Your password was replaced with a new one.
+              </T>
+              <Button label="Undo" kind="chip" onPress={undoGenerate} />
+            </Tile>
+          )}
           {!!breachCount && (
             <Tile style={styles.breach}>
               <Icon name="triangle-alert" color="danger" />
@@ -782,6 +817,8 @@ const styles = StyleSheet.create({
   meter: { flexDirection: "row", gap: 6 },
   segment: { flex: 1, height: 8, borderRadius: 4 },
   passwordEnd: { height: 8 },
+  generate: { width: 48, height: 48, borderRadius: RADIUS.button, alignItems: "center", justifyContent: "center" },
+  undo: { flexDirection: "row", alignItems: "center", gap: 12 },
   breach: { flexDirection: "row", gap: 12 },
   historyRow: { flexDirection: "row", alignItems: "center", paddingLeft: PAGE, paddingRight: 6, minHeight: 56 },
   mono: { fontFamily: Platform.OS === "ios" ? "Menlo" : "monospace", fontWeight: "bold" },

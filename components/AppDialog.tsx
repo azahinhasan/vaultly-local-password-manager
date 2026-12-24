@@ -1,4 +1,5 @@
 import { BACKDROP, GAP, RADIUS } from "@/constants/theme";
+import { useThemeColors } from "@/hooks/use-theme-colors";
 import { ReactNode } from "react";
 import { KeyboardAvoidingView, Modal, Platform, Pressable, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
 import { Button, Icon, T, Tile } from "./Bento";
@@ -51,6 +52,7 @@ export function DialogShell({
 
 export function AppDialog({ visible, title, message, highlightNote, options, onDismiss }: AppDialogProps) {
   const { height } = useWindowDimensions();
+  const colors = useThemeColors();
   return (
     <DialogShell visible={visible} onDismiss={onDismiss}>
       <ScrollView style={[styles.scroll, { maxHeight: height * 0.75 }]} contentContainerStyle={styles.content} bounces={false}>
@@ -72,6 +74,7 @@ export function AppDialog({ visible, title, message, highlightNote, options, onD
               key={index}
               label={option.label}
               kind={option.destructive ? "danger" : "chip"}
+              style={{ backgroundColor: colors.chip }}
               onPress={() => {
                 onDismiss();
                 option.onPress?.();

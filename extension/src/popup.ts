@@ -1,7 +1,18 @@
 import { PLATFORM_TARGETS } from "../../constants/platforms.ts";
 import { rankForTarget } from "../../utils/autofill-match.ts";
 import { importSummary } from "../../utils/import-merge.ts";
-import { generatePassword } from "../../utils/password.ts";
+import {
+  CHAR_SETS,
+  generateCustomPassword,
+  generatePassword,
+  keepReplaced,
+  MAX_LENGTH,
+  MIN_LENGTH,
+  passwordStrength,
+  STRENGTH_LABELS,
+  type CharSet,
+  type PasswordOptions,
+} from "../../utils/password.ts";
 import {
   isValidLimit,
   MAX_WRONG_LIMIT,
@@ -164,6 +175,7 @@ const ICONS = {
   backup: "M12 13v8M5 16.75A7 7 0 1 1 15.71 9h1.79a4.5 4.5 0 0 1 1.5 8.742M9 16l3-3 3 3",
   download: "M12 15V3M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4M7 10l5 5 5-5",
   trash: "M10 11v6M14 11v6M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2",
+  dices: "M4 10h8a2 2 0 0 1 2 2v8a2 2 0 0 1 -2 2h-8a2 2 0 0 1 -2 -2v-8a2 2 0 0 1 2 -2zM17.92 14l3.5-3.5a2.24 2.24 0 0 0 0-3l-5-4.92a2.24 2.24 0 0 0-3 0L10 6M6 18h.01M10 14h.01M15 6h.01M18 9h.01",
 };
 
 function svgIcon(d: string) {
@@ -379,12 +391,12 @@ const unlockEntry = (e: Entry) =>
       );
 
 // Which section and tab the list shows; kept while the popup is open.
-type Section = "login" | "wallet" | "codes";
+type Section = "login" | "wallet" | "codes" | "generator";
 let section: Section = "login";
 let walletKind: ItemKind = "card";
 const TAB_LABELS: Record<ItemKind | "login", string> = { login: "Logins", card: "Cards", address: "Addresses", note: "Notes" };
 
-/** Logins / Wallet (cards, addresses, notes) / Authenticator, plus the wallet's own tabs. */
+/** Logins / Wallet (cards, addresses, notes) / Authenticator / Password generator, plus the wallet's own tabs. */
 function sectionTabs(everything: Entry[]) {
   const tab = (label: string, selected: boolean, onclick: () => void, icon?: string, name?: string) => {
     const b = h("button", { class: "tab", onclick }, icon ? svgIcon(icon) : "", label);
@@ -407,6 +419,7 @@ function sectionTabs(everything: Entry[]) {
     tab("", section === "login", go("login"), ICONS.key, `Logins${count(logins.length)}`),
     tab("", section === "wallet", go("wallet"), ICONS.wallet, `Wallet${count(everything.length - logins.length)}`),
     tab("", section === "codes", go("codes"), ICONS.clock, `Authenticator${count(logins.filter((e) => e.totp).length)}`),
+    tab("", section === "generator", go("generator"), ICONS.dices, "Password generator"),
   );
   if (section !== "wallet") return [main];
   const sub = h(
@@ -425,6 +438,7 @@ function sectionTabs(everything: Entry[]) {
 async function listView(message = "") {
   const { entries: everything } = await send<{ entries: Entry[] }>({ type: "list" });
   if (section === "codes") return codesView(everything, message);
+  if (section === "generator") return generatorView(everything);
   const listKind: ItemKind | "login" = section === "login" ? "login" : walletKind;
   const entries = everything.filter((e) => (e.kind ?? "login") === listKind);
   const tab = await activeTab();
@@ -693,6 +707,67 @@ async function codesView(everything: Entry[], message = "") {
   tick();
 }
 
+const randomBytes = (n: number) => crypto.getRandomValues(new Uint8Array(n));
+const SET_LABELS: Record<CharSet, string> = {
+  upper: "Capital letters (A-Z)",
+  lower: "Small letters (a-z)",
+  digits: "Numbers (0-9)",
+  symbols: `Symbols (${CHAR_SETS.symbols})`,
+};
+
+/** Makes a password to copy. Only the choices are remembered, never the password. */
+async function generatorView(everything: Entry[]) {
+  const saved = (await chrome.storage.local.get("generator")).generator as Partial<PasswordOptions> | undefined;
+  const length = h("input", { type: "range", min: String(MIN_LENGTH), max: String(MAX_LENGTH), value: String(saved?.length ?? 20) });
+  const lengthNow = h("span");
+  const sets = (Object.keys(SET_LABELS) as CharSet[]).map((id) => ({ id, box: checkbox(saved?.sets?.includes(id) ?? true) }));
+  if (!sets.some((s) => s.box.checked)) sets[0].box.checked = true;
+  const avoid = checkbox(saved?.avoidLookalikes ?? true);
+  const output = h("output", { class: "generated mono" });
+  const strength = h("span");
+  const status = h("p", { class: "hint ok" });
+  status.setAttribute("role", "status");
+
+  const make = () => {
+    const chosen = sets.filter((s) => s.box.checked);
+    // The last kind left can't be switched off.
+    for (const s of sets) s.box.disabled = chosen.length === 1 && s.box.checked;
+    const options: PasswordOptions = { length: Number(length.value), sets: chosen.map((s) => s.id), avoidLookalikes: avoid.checked };
+    lengthNow.textContent = length.value;
+    output.textContent = generateCustomPassword(randomBytes, options);
+    strength.textContent = STRENGTH_LABELS[passwordStrength(output.textContent)];
+    status.textContent = "";
+    void chrome.storage.local.set({ generator: options });
+  };
+  for (const box of [length, avoid, ...sets.map((s) => s.box)]) box.oninput = make;
+  make();
+
+  const again = h("button", { class: "btn strong", title: "Make another password", onclick: make }, svgIcon(ICONS.dices));
+  again.setAttribute("aria-label", "Make another password");
+  const copy = h("button", { class: "btn paper", textContent: "Copy" });
+  copy.onclick = () => navigator.clipboard.writeText(output.textContent!).then(() => void (status.textContent = "Password copied"), fail(status));
+
+  show(
+    topBar(h("span"), h("span"), status),
+    ...sectionTabs(everything),
+    h("div", { class: "hero" }, output, h("div", { class: "actions" }, copy, again)),
+    status,
+    h(
+      "div",
+      { class: "tile stack" },
+      h("label", {}, h("span", { class: "length" }, "Length", lengthNow), length),
+      h("div", { class: "length hint" }, "Strength", strength),
+    ),
+    h(
+      "div",
+      { class: "tile stack" },
+      ...sets.map((s) => h("label", { class: "check" }, s.box, h("span", {}, SET_LABELS[s.id]))),
+      option(avoid, "Avoid look-alikes", "Leaves out 0 O o and 1 l I i."),
+    ),
+    h("p", { class: "hint" }, "Not saved anywhere. Copy it before you close Vaultly."),
+  );
+}
+
 /** + on the Authenticator tab: choose which login gets a 2FA key. */
 function pickLoginForCode(everything: Entry[]) {
   const logins = everything.filter((e) => !e.kind && !e.totp).sort((a, b) => a.platform.localeCompare(b.platform));
@@ -867,12 +942,24 @@ function editView(entry: Entry | null, url: string | null = null, focusCode = fa
   const sync = checkbox(!entry?.noSync);
   const err = errorLine();
 
-  const gen = h("button", { class: "mini", textContent: "Generate" });
+  const gen = h("button", { class: "mini icon", title: "Generate password" }, svgIcon(ICONS.dices));
+  gen.setAttribute("aria-label", "Generate password");
+  // What Generate replaced, so a click by mistake can be undone.
+  let replaced: string[] = [];
+  let lastGenerated = "";
+  const undo = h("button", { class: "mini", textContent: "Undo" });
+  const undoRow = h("div", { class: "undo", hidden: true }, h("span", {}, "Your password was replaced with a new one."), undo);
+  undoRow.setAttribute("role", "status");
   gen.onclick = () => {
-    password.value = generatePassword((n) =>
-      crypto.getRandomValues(new Uint8Array(n)),
-    );
+    replaced = keepReplaced(replaced, password.value, lastGenerated);
+    password.value = lastGenerated = generatePassword(randomBytes);
     password.type = "text";
+    undoRow.hidden = !replaced.length;
+  };
+  undo.onclick = () => {
+    password.value = replaced.pop()!;
+    password.type = "password";
+    undoRow.hidden = !replaced.length;
   };
   const reveal = h("button", { class: "mini", textContent: "Show" });
   reveal.onclick = () =>
@@ -1117,6 +1204,7 @@ function editView(entry: Entry | null, url: string | null = null, focusCode = fa
       {},
       h("span", {}, "Password"),
       h("div", { class: "pw" }, password, reveal, gen),
+      undoRow,
     ),
     historyBox,
     totpKeyField,

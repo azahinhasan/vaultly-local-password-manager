@@ -223,7 +223,7 @@ export default function BrowserSyncScreen() {
         visible={forget !== null}
         title="Remove this browser?"
         message="It stops syncing with this phone. Logins already in the browser stay there."
-        options={[{ label: "Remove", destructive: true, onPress: () => forget && forgetBrowser(forget.id) }]}
+        options={[{ label: "Remove", destructive: true, onPress: () => forget && forgetBrowser(forget.id) }, { label: "Cancel" }]}
         onDismiss={() => setForget(null)}
       />
     </SafeAreaView>

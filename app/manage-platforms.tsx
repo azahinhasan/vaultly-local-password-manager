@@ -107,6 +107,7 @@ export default function ManagePlatformsScreen() {
           destructive: true,
           onPress: () => confirmDeletePlatform(name),
         },
+        { label: "Cancel" },
       ],
     });
   };

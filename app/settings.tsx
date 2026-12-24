@@ -414,6 +414,7 @@ export default function SettingsScreen() {
           destructive: true,
           onPress: () => setErasePinOpen(true),
         },
+        { label: "Cancel" },
       ],
     });
   };

@@ -4,8 +4,11 @@ import { test } from "node:test";
 import { DEFAULT_PLATFORMS } from "../constants/platforms.ts";
 import { THEMES, themeFromStored } from "../constants/theme.ts";
 import {
+  CHAR_SETS,
+  generateCustomPassword,
   GENERATOR_CHARS,
   generatePassword,
+  keepReplaced,
   passwordStrength,
 } from "./password.ts";
 import {
@@ -29,6 +32,29 @@ test("generatePassword", () => {
   assert.equal(pw.length, 16);
   assert.ok([...pw].every((c) => GENERATOR_CHARS.includes(c)));
   assert.ok(!/[0OIl1]/.test(GENERATOR_CHARS));
+});
+
+test("generateCustomPassword: chosen kinds only, one of each at least", () => {
+  const rnd = (n: number) => randomFillSync(new Uint8Array(n));
+  for (let i = 0; i < 200; i++) {
+    const all = generateCustomPassword(rnd, { length: 8, sets: ["upper", "lower", "digits", "symbols"], avoidLookalikes: true });
+    assert.equal(all.length, 8);
+    assert.match(all, /[A-Z]/);
+    assert.match(all, /[a-z]/);
+    assert.match(all, /\d/);
+    assert.ok([...all].some((c) => CHAR_SETS.symbols.includes(c)));
+    assert.doesNotMatch(all, /[0Oo1lIi]/);
+  }
+  assert.match(generateCustomPassword(rnd, { length: 64, sets: ["digits"], avoidLookalikes: false }), /^\d{64}$/);
+  assert.throws(() => generateCustomPassword(rnd, { length: 16, sets: [], avoidLookalikes: false }));
+});
+
+test("Undo after Generate goes back to what the user had", () => {
+  let kept = keepReplaced([], "mine", ""); // Generate
+  kept = keepReplaced(kept, "gen1", "gen1"); // Generate again
+  assert.deepEqual(kept, ["mine"]);
+  assert.deepEqual(keepReplaced(kept, "typed", "gen2"), ["mine", "typed"]);
+  assert.deepEqual(keepReplaced([], "", ""), []); // nothing was there to lose
 });
 
 const entries = [
