@@ -642,3 +642,29 @@ test("saved themes from before the redesign map to the new ones", () => {
   assert.equal(themeFromStored("toString"), "system");
   for (const old of ["light", "dark"]) assert.ok(THEMES.some((t) => t.id === themeFromStored(old)));
 });
+
+import { existsSync } from "node:fs";
+import themeIcons from "../plugins/with-theme-icons.js";
+
+test("every theme has a launcher icon, and running the plugin twice changes nothing", () => {
+  assert.deepEqual(themeIcons.ICON_THEMES, THEMES.map((t) => t.id));
+  const res = "modules/vaultly-icon/android/src/main/res/";
+  for (const id of themeIcons.ICON_THEMES) {
+    const name = `ic_launcher_${id.replaceAll("-", "_")}`;
+    assert.ok(existsSync(`${res}mipmap-anydpi-v26/${name}.xml`), name);
+    assert.ok(existsSync(`${res}mipmap-xxxhdpi/${name}.png`), name);
+  }
+
+  const filter = (kind: string, name: string) => ({ action: [{ $: { "android:name": `android.intent.action.${kind}` } }], category: [{ $: { "android:name": `android.intent.category.${name}` } }] });
+  const app: any = { $: {}, activity: [{ $: { "android:name": ".MainActivity" }, "intent-filter": [filter("MAIN", "LAUNCHER"), filter("VIEW", "BROWSABLE")] }] };
+  themeIcons.addIcons(app);
+  const once = structuredClone(app);
+  const on = app["activity-alias"].filter((a: any) => a.$["android:enabled"] === "true");
+  assert.deepEqual(on.map((a: any) => a.$["android:name"]), [".MainActivity"]);
+  assert.equal(app.activity[0]["intent-filter"].length, 1); // the deep link stays, the launcher entry moved
+
+  themeIcons.removeIcons(app);
+  assert.equal(app.activity[0].$["android:name"], ".MainActivity");
+  themeIcons.addIcons(app);
+  assert.deepEqual(app, once);
+});

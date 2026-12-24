@@ -2,9 +2,11 @@ import { AppDialog, AppDialogOption } from "@/components/AppDialog";
 import { Button, Press, Row, RowTile, ScreenHeader, SectionTitle, T, Tile, toneRoles, type Tone } from "@/components/Bento";
 import { PinPromptDialog } from "@/components/PinPromptDialog";
 import { DEFAULT_DARK, DEFAULT_LIGHT, GAP, PAGE, RADIUS, themeById, THEMES, type ThemeMode } from "@/constants/theme";
+import { THEME_ICONS } from "@/constants/theme-icons";
 import { useSecurity } from "@/context/SecurityContext";
 import { useAuth } from "@/context/AuthContext";
 import { useTheme } from "@/context/ThemeContext";
+import { iconFollowsTheme } from "@/modules/vaultly-icon";
 import { usePinGate } from "@/hooks/use-pin-gate";
 import { useThemeColors } from "@/hooks/use-theme-colors";
 import { keepVaultKey } from "@/utils/keep-unlocked";
@@ -45,7 +47,7 @@ import { Redirect, useRouter } from "expo-router";
 import * as LocalAuthentication from "expo-local-authentication";
 import * as Updates from "expo-updates";
 import { useEffect, useState } from "react";
-import { ActivityIndicator, AppState, Platform, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
+import { ActivityIndicator, AppState, Image, Platform, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 
 const THEME_CHOICES: { mode: ThemeMode; name: string; halves: [string, string] }[] = [
@@ -67,7 +69,7 @@ export default function SettingsScreen() {
     breachAlerts,
     setBreachAlerts,
   } = useSecurity();
-  const { mode, setMode } = useTheme();
+  const { mode, setMode, themeId } = useTheme();
   const router = useRouter();
   const colors = useThemeColors();
   const insets = useSafeAreaInsets();
@@ -626,6 +628,15 @@ export default function SettingsScreen() {
               );
             })}
           </View>
+          {iconFollowsTheme && (
+            <View style={styles.appIconRow} accessible>
+              <Image source={THEME_ICONS[themeId]} style={styles.appIcon} />
+              <View style={styles.flex}>
+                <T type="row">App icon</T>
+                <T color="muted">Changes to match your theme</T>
+              </View>
+            </View>
+          )}
         </Tile>
 
         <SectionTitle>Security</SectionTitle>
@@ -809,6 +820,8 @@ const styles = StyleSheet.create({
   backupText: { flexGrow: 1, flexShrink: 1, flexBasis: 170, gap: 4 },
   backupTitle: { fontSize: 24, lineHeight: 30 },
   themes: { gap: 12 },
+  appIconRow: { flexDirection: "row", alignItems: "center", gap: 12 },
+  appIcon: { width: 48, height: 48, borderRadius: 12 },
   themeTop: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 8 },
   swatches: { flexDirection: "row", flexWrap: "wrap", marginHorizontal: -6 },
   swatchCell: { width: `${100 / 7}%`, height: 52, alignItems: "center", justifyContent: "center" },

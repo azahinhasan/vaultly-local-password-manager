@@ -1,6 +1,8 @@
 import { T } from "@/components/Bento";
 import { PinBoxInput } from "@/components/PinBoxInput";
+import { THEME_ICONS } from "@/constants/theme-icons";
 import { useAuth } from "@/context/AuthContext";
+import { useTheme } from "@/context/ThemeContext";
 import { useThemeColors } from "@/hooks/use-theme-colors";
 import {
   isBiometricAllowed,
@@ -14,7 +16,6 @@ import { ActivityIndicator, Image, StyleSheet, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 const PIN_LENGTH = 6;
-const appIcon = require("@/assets/images/lock-icon.png");
 
 export default function PinUnlockScreen() {
   const {
@@ -24,6 +25,7 @@ export default function PinUnlockScreen() {
   } = useAuth();
   const router = useRouter();
   const colors = useThemeColors();
+  const { themeId } = useTheme();
 
   const [pin, setPin] = useState("");
   const [error, setError] = useState("");
@@ -129,7 +131,7 @@ export default function PinUnlockScreen() {
           shakeSignal={shakeSignal}
           header={
             <>
-              <Image source={appIcon} style={styles.badge} resizeMode="contain" />
+              <Image source={THEME_ICONS[themeId]} style={styles.badge} />
               <T type="title" style={styles.center} accessibilityRole="header">
                 Enter your PIN
               </T>
@@ -175,6 +177,5 @@ const styles = StyleSheet.create({
   inner: { flex: 1 },
   center: { textAlign: "center" },
   spinner: { marginTop: 8 },
-  // Transparent shield icon (assets/images/lock-icon.png, 419x544).
-  badge: { width: 84, height: 108, marginBottom: 12 },
+  badge: { width: 84, height: 84, borderRadius: 20, marginBottom: 12 },
 });

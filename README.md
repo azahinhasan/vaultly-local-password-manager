@@ -70,7 +70,7 @@ Run `npm run android` again after changing native code (`modules/`), the plugins
 npm run build:local
 ```
 
-This builds the release app, installs it on the connected phone or emulator, and saves the APK as `installable/Vaultly-v<version>.apk` (for example `Vaultly-v1.3.0.apk`). The version comes from `version` in `app.json`; building the same version again replaces its APK.
+This builds the release app, installs it on the connected phone or emulator, and saves the APK as `installable/Vaultly-v<version>.apk` (for example `Vaultly-v1.4.0.apk`). The version comes from `version` in `app.json`; building the same version again replaces its APK.
 
 ## Screenshots
 

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="ic_launcher_bg_tangerine">#FF7A2E</color>
+    <color name="ic_launcher_bg_sunset">#FF8138</color>
+    <color name="ic_launcher_bg_coral_reef">#FF8A70</color>
+    <color name="ic_launcher_bg_butter">#FFC72E</color>
+    <color name="ic_launcher_bg_ocean">#5AA5FF</color>
+    <color name="ic_launcher_bg_matcha">#8EC25F</color>
+    <color name="ic_launcher_bg_grape">#AE88F8</color>
+    <color name="ic_launcher_bg_midnight_orange">#150B06</color>
+    <color name="ic_launcher_bg_navy_night">#0F1737</color>
+    <color name="ic_launcher_bg_plum_dusk">#1F0D24</color>
+    <color name="ic_launcher_bg_amoled_orange">#000000</color>
+    <color name="ic_launcher_bg_amoled_mint">#000000</color>
+    <color name="ic_launcher_bg_amoled_mono">#000000</color>
+</resources>

@@ -2,9 +2,9 @@
   "expo": {
     "name": "Vaultly",
     "slug": "password-manager-mobile",
-    "version": "1.3.0",
+    "version": "1.4.0",
     "orientation": "portrait",
-    "icon": "./assets/images/lock.png",
+    "icon": "./assets/images/icon.png",
     "scheme": "passwordmanagermobile",
     "userInterfaceStyle": "automatic",
     "newArchEnabled": true,
@@ -18,10 +18,6 @@
       "supportsTablet": true
     },
     "android": {
-      "adaptiveIcon": {
-        "backgroundColor": "#FDEEE3",
-        "foregroundImage": "./assets/images/lock.png"
-      },
       "edgeToEdgeEnabled": true,
       "predictiveBackGestureEnabled": false,
       "package": "com.azahinhasan.passwordmanagermobile",
@@ -30,7 +26,7 @@
     },
     "web": {
       "output": "static",
-      "favicon": "./assets/images/lock.png"
+      "favicon": "./assets/images/icon.png"
     },
     "plugins": [
       "expo-router",
@@ -46,11 +42,12 @@
           "resizeMode": "contain",
           "backgroundColor": "#ffffff",
           "dark": {
-            "image": "./assets/images/splash-icon-dark.png",
+            "image": "./assets/images/splash-icon.png",
             "backgroundColor": "#000000"
           }
         }
       ],
+      "./plugins/with-theme-icons",
       "expo-secure-store",
       [
         "expo-camera",

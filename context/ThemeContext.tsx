@@ -15,15 +15,19 @@ import {
   FONTS,
   themeById,
   themeFromStored,
+  ThemeId,
   ThemeMode,
   ThemeTokens,
 } from "../constants/theme";
+import { setThemeIcon } from "../modules/vaultly-icon";
 
 const STORAGE_KEY = "themeMode";
 
 interface ThemeContextType {
   mode: ThemeMode;
   setMode: (mode: ThemeMode) => void;
+  /** The theme on screen: the chosen one, or the one System default stands for now. */
+  themeId: ThemeId;
   tokens: ThemeTokens;
   isDark: boolean;
 }
@@ -65,11 +69,16 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     SystemUI.setBackgroundColorAsync(theme.colors.bg).catch(() => {});
   }, [theme]);
 
+  // Only once the saved theme is known, or the icon would follow the wrong one.
+  useEffect(() => {
+    if (mode) setThemeIcon(theme.id);
+  }, [mode, theme]);
+
   // One short wait instead of a flash of the wrong theme or font.
   if (!mode || (!fontsLoaded && !fontError)) return null;
 
   return (
-    <ThemeContext.Provider value={{ mode, setMode, tokens: theme.colors, isDark: theme.dark }}>
+    <ThemeContext.Provider value={{ mode, setMode, themeId: theme.id, tokens: theme.colors, isDark: theme.dark }}>
       {children}
     </ThemeContext.Provider>
   );
