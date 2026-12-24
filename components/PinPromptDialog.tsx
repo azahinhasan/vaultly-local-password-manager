@@ -1,14 +1,8 @@
 import { useThemeColors } from "@/hooks/use-theme-colors";
 import { useEffect, useState } from "react";
-import {
-  ActivityIndicator,
-  Modal,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
-import { NeoBrutalCard } from "./NeoBrutalCard";
+import { ActivityIndicator, StyleSheet, View } from "react-native";
+import { DialogShell } from "./AppDialog";
+import { Button, T } from "./Bento";
 import { PinBoxInput } from "./PinBoxInput";
 
 const PIN_LENGTH = 6;
@@ -68,89 +62,33 @@ export function PinPromptDialog({
   };
 
   return (
-    <Modal
-      visible={visible}
-      transparent
-      animationType="fade"
-      onRequestClose={onCancel}
-    >
-      <Pressable style={styles.backdrop} onPress={onCancel}>
-        <NeoBrutalCard>
-          <View style={styles.content} onStartShouldSetResponder={() => true}>
-            <Text style={[styles.title, { color: colors.text }]}>{title}</Text>
-            {!!message && (
-              <Text style={[styles.message, { color: colors.subtext }]}>
-                {message}
-              </Text>
-            )}
-            <View style={styles.pinRow}>
-              <PinBoxInput
-                length={PIN_LENGTH}
-                value={pin}
-                onChangeText={handleChange}
-                autoFocus
-                editable={!isSubmitting}
-              />
-            </View>
-            {isSubmitting && (
-              <ActivityIndicator style={styles.spinner} color={colors.accent} />
-            )}
-            {!!error && (
-              <Text style={[styles.error, { color: colors.error }]}>
-                {error}
-              </Text>
-            )}
-            <Pressable onPress={onCancel}>
-              <Text style={[styles.cancelText, { color: colors.accent }]}>
-                Cancel
-              </Text>
-            </Pressable>
-          </View>
-        </NeoBrutalCard>
-      </Pressable>
-    </Modal>
+    <DialogShell visible={visible} onDismiss={onCancel}>
+      <View style={styles.content}>
+        <T type="section" style={styles.center} accessibilityRole="header">
+          {title}
+        </T>
+        {!!message && (
+          <T color="muted" style={styles.center}>
+            {message}
+          </T>
+        )}
+        <View style={styles.pinRow}>
+          <PinBoxInput length={PIN_LENGTH} value={pin} onChangeText={handleChange} autoFocus editable={!isSubmitting} />
+        </View>
+        {isSubmitting && <ActivityIndicator color={colors.text} />}
+        {!!error && (
+          <T type="caption" color="danger" style={styles.center} accessibilityRole="alert">
+            {error}
+          </T>
+        )}
+        <Button label="Cancel" kind="plain" onPress={onCancel} />
+      </View>
+    </DialogShell>
   );
 }
 
 const styles = StyleSheet.create({
-  backdrop: {
-    flex: 1,
-    backgroundColor: "rgba(0, 0, 0, 0.5)",
-    justifyContent: "center",
-    padding: 32,
-  },
-  content: {
-    paddingHorizontal: 20,
-    paddingVertical: 22,
-    gap: 8,
-    alignItems: "center",
-  },
-  title: {
-    fontSize: 19,
-    fontWeight: "800",
-    textAlign: "center",
-  },
-  message: {
-    fontSize: 14,
-    fontWeight: "500",
-    textAlign: "center",
-    lineHeight: 20,
-    marginBottom: 4,
-  },
-  pinRow: {
-    marginVertical: 8,
-  },
-  spinner: {
-    marginBottom: 4,
-  },
-  error: {
-    fontSize: 13,
-    fontWeight: "700",
-    textAlign: "center",
-  },
-  cancelText: {
-    fontSize: 15,
-    fontWeight: "800",
-    marginTop: 8,
-  },
+  content: { paddingHorizontal: 16, paddingTop: 22, paddingBottom: 10, gap: 8, alignItems: "center" },
+  center: { textAlign: "center" },
+  pinRow: { marginVertical: 8 },
 });

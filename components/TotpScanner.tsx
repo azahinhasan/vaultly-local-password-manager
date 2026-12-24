@@ -1,10 +1,10 @@
-import { NeoBrutalButton } from "@/components/NeoBrutalButton";
-import { BORDER_WIDTH, RADIUS } from "@/constants/theme";
+import { Button, T } from "@/components/Bento";
+import { GAP, PAGE, RADIUS } from "@/constants/theme";
 import { useThemeColors } from "@/hooks/use-theme-colors";
 import { parseTotp } from "@/utils/totp";
 import { CameraView, useCameraPermissions } from "expo-camera";
 import { useRef, useState } from "react";
-import { Linking, Modal, StyleSheet, Text, View } from "react-native";
+import { Linking, Modal, StyleSheet, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
 
 type Scanned = NonNullable<ReturnType<typeof parseTotp>>;
@@ -37,41 +37,38 @@ export function TotpScanner({ visible, onScanned, onClose }: { visible: boolean;
         setMessage("");
       }}
     >
-      <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
-        <Text style={[styles.title, { color: colors.text }]}>Scan the 2FA QR code</Text>
+      <SafeAreaView style={[styles.container, { backgroundColor: colors.bg }]}>
+        <T type="title">Scan the 2FA QR code</T>
         {!permission ? null : permission.granted ? (
-          <View style={[styles.frame, { borderColor: colors.border }]}>
+          <View style={[styles.frame, { backgroundColor: colors.surface }]}>
             {visible && (
               <CameraView style={StyleSheet.absoluteFill} facing="back" barcodeScannerSettings={{ barcodeTypes: ["qr"] }} onBarcodeScanned={handleScan} />
             )}
           </View>
         ) : (
           <View style={styles.ask}>
-            <Text style={[styles.body, { color: colors.text }]}>
+            <T>
               Vaultly needs the camera only to read the QR code. Nothing is recorded or sent anywhere.
-            </Text>
+            </T>
             {permission.canAskAgain ? (
-              <NeoBrutalButton label="Allow camera" onPress={requestPermission} />
+              <Button label="Allow camera" onPress={requestPermission} />
             ) : (
-              <NeoBrutalButton label="Open settings" onPress={() => Linking.openSettings()} />
+              <Button label="Open settings" onPress={() => Linking.openSettings()} />
             )}
           </View>
         )}
-        {!!message && <Text style={[styles.body, { color: colors.error }]}>{message}</Text>}
-        <Text style={[styles.hint, { color: colors.subtext }]}>
+        {!!message && <T color="danger" accessibilityRole="alert">{message}</T>}
+        <T type="caption" color="muted">
           No QR code? Close this and choose &quot;Enter key&quot; to type the setup key instead.
-        </Text>
-        <NeoBrutalButton label="Close" variant="surface" onPress={onClose} />
+        </T>
+        <Button label="Close" kind="chip" onPress={onClose} />
       </SafeAreaView>
     </Modal>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, padding: 16, gap: 16 },
-  title: { fontSize: 22, fontWeight: "900" },
-  frame: { flex: 1, borderWidth: BORDER_WIDTH, borderRadius: RADIUS, overflow: "hidden" },
-  ask: { flex: 1, justifyContent: "center", gap: 16 },
-  body: { fontSize: 15, fontWeight: "600" },
-  hint: { fontSize: 13, fontWeight: "600" },
+  container: { flex: 1, padding: PAGE, gap: GAP + 4 },
+  frame: { flex: 1, borderRadius: RADIUS.tile, overflow: "hidden" },
+  ask: { flex: 1, justifyContent: "center", gap: PAGE },
 });

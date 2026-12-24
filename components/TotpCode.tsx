@@ -1,10 +1,25 @@
+import { TYPE, type ThemeTokens } from "@/constants/theme";
 import { useThemeColors } from "@/hooks/use-theme-colors";
 import { groupCode, totpCode, type TotpConfig } from "@/utils/totp";
 import { useEffect, useState } from "react";
-import { StyleSheet, Text, View } from "react-native";
+import { StyleSheet, View } from "react-native";
+import { T } from "./Bento";
 
 /** A login's current 2FA code and seconds left, updated every second. `hidden` shows dots. */
-export function TotpCode({ config, hidden = false, size = 22 }: { config: TotpConfig; hidden?: boolean; size?: number }) {
+export function TotpCode({
+  config,
+  hidden = false,
+  size = 28,
+  color = "text",
+  bar = false,
+}: {
+  config: TotpConfig;
+  hidden?: boolean;
+  size?: number;
+  color?: keyof ThemeTokens;
+  /** Time bar below the code; only on a strong tile. */
+  bar?: boolean;
+}) {
   const colors = useThemeColors();
   const [now, setNow] = useState(Date.now());
   useEffect(() => {
@@ -13,20 +28,38 @@ export function TotpCode({ config, hidden = false, size = 22 }: { config: TotpCo
   }, []);
   const { code, secondsLeft } = totpCode(config, now);
   return (
-    <View style={styles.row}>
-      <Text
-        style={[styles.code, { color: colors.text, fontSize: size }]}
-        accessibilityLabel={hidden ? "2FA code hidden" : `2FA code ${code.split("").join(" ")}`}
-      >
-        {hidden ? "••• •••" : groupCode(code)}
-      </Text>
-      <Text style={[styles.left, { color: secondsLeft <= 5 ? colors.error : colors.subtext }]}>{secondsLeft}s</Text>
+    <View style={styles.wrap}>
+      <View style={styles.row}>
+        <T
+          type="display"
+          color={color}
+          style={[styles.code, { fontSize: size, lineHeight: Math.round(size * TYPE.display.lineHeight / TYPE.display.fontSize) }]}
+          numberOfLines={1}
+          adjustsFontSizeToFit
+          accessibilityLabel={hidden ? "2FA code hidden" : `2FA code ${code.split("").join(" ")}`}
+        >
+          {hidden ? "••• •••" : groupCode(code)}
+        </T>
+        <T type="caption" color={color} style={styles.left}>
+          {secondsLeft}s
+        </T>
+      </View>
+      {bar && (
+        <View style={[styles.track, { backgroundColor: colors.strongTrack }]}>
+          <View
+            style={[styles.fill, { backgroundColor: colors.strongHighlight, width: `${(secondsLeft / (config.period ?? 30)) * 100}%` }]}
+          />
+        </View>
+      )}
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  row: { flexDirection: "row", alignItems: "baseline", gap: 8 },
-  code: { fontWeight: "900", letterSpacing: 2, fontVariant: ["tabular-nums"] },
-  left: { fontSize: 13, fontWeight: "800", fontVariant: ["tabular-nums"] },
+  wrap: { gap: 8 },
+  row: { flexDirection: "row", alignItems: "baseline", gap: 10 },
+  code: { flexShrink: 1, letterSpacing: 0, fontVariant: ["tabular-nums"] },
+  left: { fontVariant: ["tabular-nums"] },
+  track: { height: 8, borderRadius: 4, overflow: "hidden" },
+  fill: { height: 8, borderRadius: 4 },
 });

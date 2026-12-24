@@ -1,7 +1,6 @@
 import { COLOR_PALETTE } from "@/constants/platforms";
-import { BORDER_WIDTH } from "@/constants/theme";
 import { useThemeColors } from "@/hooks/use-theme-colors";
-import { Ionicons } from "@expo/vector-icons";
+import { Icon } from "./Bento";
 import { Pressable, StyleSheet, View } from "react-native";
 
 interface ColorSwatchPickerProps {
@@ -14,19 +13,23 @@ export function ColorSwatchPicker({ value, onChange }: ColorSwatchPickerProps) {
 
   return (
     <View style={styles.row}>
-      {COLOR_PALETTE.map((swatch) => {
+      {COLOR_PALETTE.map((swatch, i) => {
         const isSelected = value === swatch;
         return (
           <Pressable
             key={swatch}
             onPress={() => onChange(isSelected ? undefined : swatch)}
+            accessibilityRole="button"
+            accessibilityLabel={`Color ${i + 1}`}
+            accessibilityState={{ selected: isSelected }}
+            hitSlop={5}
             style={[
               styles.swatch,
-              { backgroundColor: swatch, borderColor: colors.border },
+              { backgroundColor: swatch, borderColor: isSelected ? colors.text : "transparent" },
             ]}
           >
             {isSelected && (
-              <Ionicons name="checkmark" size={18} color={colors.text} />
+              <Icon name="check" size={20} color="paper" />
             )}
           </Pressable>
         );
@@ -42,10 +45,10 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   swatch: {
-    width: 32,
-    height: 32,
-    borderRadius: 8,
-    borderWidth: BORDER_WIDTH,
+    width: 40,
+    height: 40,
+    borderRadius: 13,
+    borderWidth: 3,
     alignItems: "center",
     justifyContent: "center",
   },

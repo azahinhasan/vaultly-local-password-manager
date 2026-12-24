@@ -1,4 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
+import { useFonts } from "expo-font";
+import * as SystemUI from "expo-system-ui";
 import {
   createContext,
   ReactNode,
@@ -8,11 +10,11 @@ import {
 } from "react";
 import { useColorScheme } from "react-native";
 import {
-  DARK_MODES,
-  FIXED_THEMES,
-  systemDarkTheme,
-  systemLightTheme,
-  THEME_OPTIONS,
+  DEFAULT_DARK,
+  DEFAULT_LIGHT,
+  FONTS,
+  themeById,
+  themeFromStored,
   ThemeMode,
   ThemeTokens,
 } from "../constants/theme";
@@ -28,34 +30,46 @@ interface ThemeContextType {
 
 const ThemeContext = createContext<ThemeContextType | undefined>(undefined);
 
-function isThemeMode(value: string): value is ThemeMode {
-  return THEME_OPTIONS.some((o) => o.mode === value);
-}
-
 export function ThemeProvider({ children }: { children: ReactNode }) {
   const systemScheme = useColorScheme();
-  const [mode, setModeState] = useState<ThemeMode>("warm");
-
-  useEffect(() => {
-    AsyncStorage.getItem(STORAGE_KEY).then((stored) => {
-      if (stored && isThemeMode(stored)) {
-        setModeState(stored);
-      }
-    });
-  }, []);
+  const [mode, setModeState] = useState<ThemeMode | null>(null);
+  // Bundled with the app, so they load without a network.
+  const [fontsLoaded, fontError] = useFonts({
+    [FONTS.regular]: require("../assets/fonts/Lexend-Regular.ttf"),
+    [FONTS.medium]: require("../assets/fonts/Lexend-Medium.ttf"),
+    [FONTS.bold]: require("../assets/fonts/Lexend-Bold.ttf"),
+    [FONTS.icons]: require("../assets/fonts/LucideVaultly.ttf"),
+  });
 
   const setMode = (next: ThemeMode) => {
     setModeState(next);
     AsyncStorage.setItem(STORAGE_KEY, next);
   };
 
-  const isDark =
-    DARK_MODES.includes(mode) || (mode === "system" && systemScheme === "dark");
-  const tokens =
-    FIXED_THEMES[mode] ?? (isDark ? systemDarkTheme : systemLightTheme);
+  useEffect(() => {
+    AsyncStorage.getItem(STORAGE_KEY)
+      .catch(() => null)
+      .then((stored) => {
+        const next = themeFromStored(stored);
+        setModeState(next);
+        if (stored && stored !== next) AsyncStorage.setItem(STORAGE_KEY, next); // an old theme id
+      });
+  }, []);
+
+  const theme = themeById(
+    mode && mode !== "system" ? mode : systemScheme === "dark" ? DEFAULT_DARK : DEFAULT_LIGHT,
+  );
+
+  // The window behind the screens, seen for a moment during transitions.
+  useEffect(() => {
+    SystemUI.setBackgroundColorAsync(theme.colors.bg).catch(() => {});
+  }, [theme]);
+
+  // One short wait instead of a flash of the wrong theme or font.
+  if (!mode || (!fontsLoaded && !fontError)) return null;
 
   return (
-    <ThemeContext.Provider value={{ mode, setMode, tokens, isDark }}>
+    <ThemeContext.Provider value={{ mode, setMode, tokens: theme.colors, isDark: theme.dark }}>
       {children}
     </ThemeContext.Provider>
   );

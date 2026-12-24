@@ -11,9 +11,9 @@ export default function Index() {
   if (isLoading) {
     return (
       <SafeAreaView
-        style={[styles.container, { backgroundColor: colors.background }]}
+        style={[styles.container, { backgroundColor: colors.bg }]}
       >
-        <ActivityIndicator size="large" color={colors.accent} />
+        <ActivityIndicator size="large" color={colors.text} />
       </SafeAreaView>
     );
   }

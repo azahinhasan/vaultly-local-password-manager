@@ -1,30 +1,14 @@
-import {
-  BrutalIconButton,
-  BrutalTextField,
-  Monogram,
-} from "@/components/Brutal";
+import { Avatar, Icon, Press, SearchField, Sheet, T } from "@/components/Bento";
 import {
   MAX_PLATFORM_NAME_LENGTH,
   OTHER_CATEGORY,
   PlatformEntry,
 } from "@/constants/platforms";
-import { BORDER_WIDTH } from "@/constants/theme";
 import { usePlatforms } from "@/context/PlatformsContext";
 import { useThemeColors } from "@/hooks/use-theme-colors";
 import { groupByCategory } from "@/utils/vault-filter";
-import { Ionicons } from "@expo/vector-icons";
 import { useEffect, useMemo, useState } from "react";
-import {
-  FlatList,
-  KeyboardAvoidingView,
-  Modal,
-  Platform,
-  Pressable,
-  SectionList,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { FlatList, SectionList, StyleSheet, View } from "react-native";
 
 interface PlatformSheetProps {
   visible: boolean;
@@ -74,223 +58,94 @@ export function PlatformSheet({
   };
 
   const row = (p: PlatformEntry, showCategory: boolean) => (
-    <Pressable
+    <Press
       onPress={() => onSelect(p.name)}
-      accessibilityRole="button"
       accessibilityState={{ selected: p.name === selected }}
       style={styles.row}
     >
-      <Monogram name={p.name} color={p.color} size={34} />
-      <Text style={[styles.rowName, { color: colors.text }]} numberOfLines={1}>
+      <Avatar name={p.name} color={p.color} size={36} />
+      <T type="row" style={styles.fill} numberOfLines={1}>
         {p.name}
-      </Text>
+      </T>
       {showCategory && (
-        <Text style={[styles.rowCategory, { color: colors.subtext }]}>
+        <T type="caption" color="muted">
           {p.category}
-        </Text>
+        </T>
       )}
-      {p.name === selected && (
-        <Ionicons name="checkmark" size={22} color={colors.accent} />
-      )}
-    </Pressable>
+      {p.name === selected && <Icon name="check" />}
+    </Press>
   );
 
   const createRow =
     q && !exact ? (
       <View>
-        <Pressable onPress={createCustom} style={styles.row}>
-          <View
-            style={[
-              styles.plus,
-              { borderColor: colors.border, backgroundColor: colors.highlight },
-            ]}
-          >
-            <Ionicons name="add" size={20} color={colors.highlightText} />
-          </View>
-          <Text style={[styles.rowName, { color: colors.text }]}>
+        <Press onPress={createCustom} style={styles.row}>
+          <Avatar name={q} icon="plus" size={36} />
+          <T type="row" style={styles.fill}>
             Use &quot;{q}&quot; as a new platform
-          </Text>
-        </Pressable>
+          </T>
+        </Press>
         {q.length > MAX_PLATFORM_NAME_LENGTH && !error && (
-          <Text style={[styles.error, { color: colors.error }]}>
+          <T type="caption" color="danger" style={styles.error}>
             Platform name must be {MAX_PLATFORM_NAME_LENGTH} characters or fewer.
-          </Text>
+          </T>
         )}
         {!!error && (
-          <Text style={[styles.error, { color: colors.error }]}>{error}</Text>
+          <T type="caption" color="danger" style={styles.error}>
+            {error}
+          </T>
         )}
       </View>
     ) : null;
 
   return (
-    <Modal
-      visible={visible}
-      transparent
-      animationType="slide"
-      onRequestClose={onClose}
-    >
-      <KeyboardAvoidingView
-        style={styles.fill}
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-      >
-        <Pressable style={styles.scrim} onPress={onClose} />
-        <View
-          style={[
-            styles.sheet,
-            { backgroundColor: colors.background, borderColor: colors.border },
-          ]}
-        >
-          <View style={[styles.handle, { backgroundColor: colors.subtext }]} />
-          <View style={styles.header}>
-            <Text style={[styles.title, { color: colors.text }]}>
-              Choose platform
-            </Text>
-            <BrutalIconButton icon="close" label="Close" onPress={onClose} />
-          </View>
-          <BrutalTextField
-            value={query}
-            onChangeText={(t) => {
-              setQuery(t);
-              setError("");
-            }}
-            placeholder="Search or type a new one"
-            autoCapitalize="words"
-            autoCorrect={false}
-            accessibilityLabel="Search platforms"
-            containerStyle={styles.search}
-            left={
-              <Ionicons
-                name="search"
-                size={18}
-                color={colors.subtext}
-                style={styles.searchIcon}
-              />
-            }
-          />
-
-          {q ? (
-            <FlatList
-              data={matches}
-              keyExtractor={(p) => p.name}
-              keyboardShouldPersistTaps="handled"
-              renderItem={({ item }) => row(item, true)}
-              ListFooterComponent={createRow}
-              contentContainerStyle={styles.listContent}
-            />
-          ) : (
-            <SectionList
-              sections={sections}
-              keyExtractor={(p) => p.name}
-              keyboardShouldPersistTaps="handled"
-              stickySectionHeadersEnabled
-              renderItem={({ item }) => row(item, false)}
-              renderSectionHeader={({ section }) => (
-                <View
-                  style={[
-                    styles.sectionHeader,
-                    { backgroundColor: colors.background },
-                  ]}
-                >
-                  <Text style={[styles.sectionTitle, { color: colors.subtext }]}>
-                    {section.title}
-                  </Text>
-                  <Text style={[styles.sectionCount, { color: colors.subtext }]}>
-                    {section.data.length}
-                  </Text>
-                </View>
-              )}
-              contentContainerStyle={styles.listContent}
-            />
+    <Sheet visible={visible} title="Choose platform" onClose={onClose} tall>
+      <SearchField
+        value={query}
+        onChangeText={(t) => {
+          setQuery(t);
+          setError("");
+        }}
+        placeholder="Search or type a new one"
+        label="Search platforms"
+      />
+      {q ? (
+        <FlatList
+          data={matches}
+          keyExtractor={(p) => p.name}
+          keyboardShouldPersistTaps="handled"
+          renderItem={({ item }) => row(item, true)}
+          ListFooterComponent={createRow}
+          contentContainerStyle={styles.listContent}
+        />
+      ) : (
+        <SectionList
+          sections={sections}
+          keyExtractor={(p) => p.name}
+          keyboardShouldPersistTaps="handled"
+          stickySectionHeadersEnabled
+          renderItem={({ item }) => row(item, false)}
+          renderSectionHeader={({ section }) => (
+            <View style={[styles.sectionHeader, { backgroundColor: colors.bg }]}>
+              <T type="label" color="muted">
+                {section.title}
+              </T>
+              <T type="caption" color="muted">
+                {section.data.length}
+              </T>
+            </View>
           )}
-        </View>
-      </KeyboardAvoidingView>
-    </Modal>
+          contentContainerStyle={styles.listContent}
+        />
+      )}
+    </Sheet>
   );
 }
 
 const styles = StyleSheet.create({
-  fill: {
-    flex: 1,
-  },
-  scrim: {
-    flex: 1,
-    backgroundColor: "rgba(0, 0, 0, 0.5)",
-  },
-  sheet: {
-    height: "80%",
-    borderTopLeftRadius: 22,
-    borderTopRightRadius: 22,
-    borderTopWidth: BORDER_WIDTH,
-    paddingHorizontal: 20,
-    paddingTop: 8,
-  },
-  handle: {
-    alignSelf: "center",
-    width: 40,
-    height: 4,
-    borderRadius: 2,
-    marginBottom: 10,
-    opacity: 0.5,
-  },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    marginBottom: 12,
-  },
-  title: {
-    fontSize: 20,
-    fontWeight: "900",
-  },
-  search: {
-    marginBottom: 8,
-  },
-  searchIcon: {
-    marginRight: 10,
-  },
-  listContent: {
-    paddingBottom: 32,
-  },
-  sectionHeader: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    paddingVertical: 8,
-  },
-  sectionTitle: {
-    fontSize: 13,
-    fontWeight: "800",
-  },
-  sectionCount: {
-    fontSize: 13,
-    fontWeight: "700",
-  },
-  row: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    minHeight: 48,
-    paddingVertical: 6,
-  },
-  rowName: {
-    flex: 1,
-    fontSize: 15,
-    fontWeight: "700",
-  },
-  rowCategory: {
-    fontSize: 13,
-    fontWeight: "600",
-  },
-  plus: {
-    width: 34,
-    height: 34,
-    borderRadius: 12,
-    borderWidth: BORDER_WIDTH,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  error: {
-    fontSize: 13,
-    fontWeight: "700",
-    marginLeft: 46,
-  },
+  fill: { flex: 1 },
+  listContent: { paddingTop: 6, paddingBottom: 32 },
+  sectionHeader: { flexDirection: "row", justifyContent: "space-between", paddingVertical: 8 },
+  row: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: 52, paddingVertical: 6, borderRadius: 14 },
+  error: { marginLeft: 48 },
 });

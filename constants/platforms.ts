@@ -1,7 +1,7 @@
 export interface PlatformEntry {
   name: string;
   /** Set only for platforms whose color the user picked; otherwise the
-   * monogram color is derived from the name. */
+   * letter avatar uses the theme's colors. */
   color?: string;
   category: string;
 }
@@ -51,14 +51,8 @@ export const COLOR_PALETTE = [
   "#6B7280", // gray
 ];
 
-/** Pastel monogram color from a hash of the name: hsl(h, 85%, 78%). */
-export function monogramColor(name: string): string {
-  let hash = 0;
-  for (let i = 0; i < name.length; i++) {
-    hash = (hash * 31 + name.charCodeAt(i)) >>> 0;
-  }
-  return `hsl(${hash % 360}, 85%, 78%)`;
-}
+/** Letter on a colour picked from the palette. */
+export const ON_PLATFORM_COLOR = "#1A1A1A";
 
 // Built-in sites/apps per platform, used by autofill. Best effort: apps can
 // change package names, and users can add their own via an entry's

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { randomFillSync } from "node:crypto";
 import { test } from "node:test";
 import { DEFAULT_PLATFORMS } from "../constants/platforms.ts";
+import { THEMES, themeFromStored } from "../constants/theme.ts";
 import {
   GENERATOR_CHARS,
   generatePassword,
@@ -632,4 +633,12 @@ test("duplicate search by key: same answers, items without a key never merge", (
   const r = removeDuplicates<SyncEntry>([a, b, c], 50);
   assert.deepEqual(r.entries.map((e) => e.id), ["b", "c"]); // newest synced copy kept; noSync left alone
   assert.equal(planImport([a], [b, { ...b, id: "d" }]).duplicates, 2);
+});
+
+test("saved themes from before the redesign map to the new ones", () => {
+  assert.equal(themeFromStored("navy-night"), "navy-night");
+  assert.equal(themeFromStored(null), "system");
+  assert.equal(themeFromStored("nope"), "system");
+  assert.equal(themeFromStored("toString"), "system");
+  for (const old of ["light", "dark"]) assert.ok(THEMES.some((t) => t.id === themeFromStored(old)));
 });

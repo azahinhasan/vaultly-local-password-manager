@@ -45,7 +45,7 @@ A free, offline password manager for Android, with a browser extension for Chrom
 - **Emergency kit:** back up your vault as a file locked with a backup code you write down. It restores on a new phone or in the browser, and Vaultly reminds you when a backup is due.
 - **Moving from a browser:** import logins exported from your browser, with duplicates skipped.
 - **Remove duplicates:** cleans up repeated copies of the same account on either side.
-- **Themes:** light, dark, or a custom warm theme.
+- **Themes:** 13 colour themes, light, dark and AMOLED black, or follow the phone.
 
 ## Browser extension
 

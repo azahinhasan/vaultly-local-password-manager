@@ -1,9 +1,8 @@
-import { BORDER_WIDTH } from "@/constants/theme";
+import { RADIUS } from "@/constants/theme";
 import { useThemeColors } from "@/hooks/use-theme-colors";
-import { Ionicons } from "@expo/vector-icons";
 import { ReactNode, useEffect, useRef } from "react";
-import { Animated, Pressable, StyleSheet, Text, View } from "react-native";
-import { NeoBrutalCard } from "./NeoBrutalCard";
+import { Animated, StyleSheet, View } from "react-native";
+import { Icon, Press, T } from "./Bento";
 
 interface PinBoxInputProps {
   length: number;
@@ -61,19 +60,17 @@ export function PinBoxInput({
   };
 
   const key = (label: string) => (
-    <NeoBrutalCard
+    <Press
       key={label}
-      radius={18}
       onPress={() => press(label)}
       accessibilityLabel={label}
-      containerStyle={fullScreen ? styles.fill : undefined}
-      style={[styles.key, !fullScreen && styles.keyFixed]}
+      style={[styles.key, fullScreen ? styles.fill : styles.keyFixed, { backgroundColor: fullScreen ? colors.surface : colors.chip }]}
     >
-      <Text style={[styles.keyText, { color: colors.text }]}>{label}</Text>
-    </NeoBrutalCard>
+      <T type="title" maxFontSizeMultiplier={1.4}>{label}</T>
+    </Press>
   );
 
-  const ghostStyle = [styles.ghost, fullScreen ? styles.fill : styles.ghostFixed];
+  const ghostStyle = [styles.key, fullScreen ? styles.fill : styles.keyFixed];
 
   return (
     <View style={fullScreen ? styles.full : styles.compact}>
@@ -92,9 +89,8 @@ export function PinBoxInput({
                 style={[
                   styles.dot,
                   {
-                    borderColor: colors.border,
-                    backgroundColor: filled ? colors.accent : "transparent",
-                    transform: [{ scale: filled ? 1.12 : 1 }],
+                    backgroundColor: filled ? colors.text : colors.toggleOff,
+                    transform: [{ scale: filled ? 1.12 : 0.6 }],
                   },
                 ]}
               />
@@ -122,26 +118,24 @@ export function PinBoxInput({
         ))}
         <View style={styles.row}>
           {onBiometric ? (
-            <Pressable
+            <Press
               onPress={onBiometric}
-              accessibilityRole="button"
               accessibilityLabel="Unlock with biometrics"
               style={ghostStyle}
             >
-              <Ionicons name="finger-print" size={30} color={colors.text} />
-            </Pressable>
+              <Icon name="fingerprint" size={30} />
+            </Press>
           ) : (
             <View style={ghostStyle} />
           )}
           {key("0")}
-          <Pressable
+          <Press
             onPress={backspace}
-            accessibilityRole="button"
             accessibilityLabel="Delete"
             style={ghostStyle}
           >
-            <Ionicons name="backspace-outline" size={28} color={colors.text} />
-          </Pressable>
+            <Icon name="delete" size={28} />
+          </Press>
         </View>
       </View>
     </View>
@@ -180,10 +174,9 @@ const styles = StyleSheet.create({
     width: 18,
     height: 18,
     borderRadius: 9,
-    borderWidth: BORDER_WIDTH,
   },
   pad: {
-    gap: 6,
+    gap: 8,
   },
   // Spans the full width, sitting a little above the bottom edge.
   padFull: {
@@ -197,27 +190,15 @@ const styles = StyleSheet.create({
   },
   row: {
     flexDirection: "row",
-    gap: 6,
+    gap: 8,
   },
   key: {
-    height: 62,
+    height: 64,
+    borderRadius: RADIUS.tile,
     alignItems: "center",
     justifyContent: "center",
   },
   keyFixed: {
     width: 76,
-  },
-  keyText: {
-    fontSize: 26,
-    fontWeight: "800",
-  },
-  // Same footprint as a key (+3dp shadow margin) so the grid stays aligned.
-  ghost: {
-    height: 65,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  ghostFixed: {
-    width: 79,
   },
 });
