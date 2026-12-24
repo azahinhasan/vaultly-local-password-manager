@@ -1,16 +1,9 @@
 import { AppDialog, AppDialogOption } from "@/components/AppDialog";
-import {
-  BrutalIconButton,
-  BrutalTextField,
-  Monogram,
-  ToggleSwitch,
-  useSnackbar,
-} from "@/components/Brutal";
+import { Avatar, Button, Field, Icon, IconButton, Press, Row, RowTile, ScreenHeader, T, Tile, useSnackbar } from "@/components/Bento";
 import { KeyboardScroll } from "@/components/KeyboardScroll";
-import { NeoBrutalButton } from "@/components/NeoBrutalButton";
 import { PinPromptDialog } from "@/components/PinPromptDialog";
 import { PlatformSheet } from "@/components/PlatformSheet";
-import { BORDER_WIDTH, RADIUS } from "@/constants/theme";
+import { GAP, PAGE } from "@/constants/theme";
 import { useAuth } from "@/context/AuthContext";
 import { usePlatforms } from "@/context/PlatformsContext";
 import { useSecurity } from "@/context/SecurityContext";
@@ -34,23 +27,11 @@ import {
   saveEncryptedVault,
   VaultEntry,
 } from "@/utils/vault-storage";
-import { Ionicons } from "@expo/vector-icons";
 import * as Crypto from "expo-crypto";
 import { Redirect, useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
-import {
-  ActivityIndicator,
-  KeyboardAvoidingView,
-  Platform,
-  Pressable,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
+import { ActivityIndicator, KeyboardAvoidingView, Platform, StyleSheet, View } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-
-const AMBER = "#F29A1F";
-const YELLOW = "#C8B400";
 
 export default function EntryFormScreen() {
   // addCode: opened from the Authenticator tab to add this login's 2FA key.
@@ -192,13 +173,6 @@ export default function EntryFormScreen() {
   };
 
   const strength = passwordStrength(password);
-  const strengthColor = [
-    colors.border,
-    colors.error,
-    AMBER,
-    YELLOW,
-    colors.success,
-  ][strength];
 
   const finish = (message: string) => {
     showSnackbar(message);
@@ -403,22 +377,14 @@ export default function EntryFormScreen() {
 
   if (notFound || entries === null) {
     return (
-      <SafeAreaView
-        style={[
-          styles.container,
-          styles.centered,
-          { backgroundColor: colors.background },
-        ]}
-      >
+      <SafeAreaView style={[styles.container, styles.centered, { backgroundColor: colors.bg }]}>
         {notFound ? (
           <>
-            <Text style={[styles.title, { color: colors.text }]}>
-              Entry not found
-            </Text>
-            <NeoBrutalButton label="Back" onPress={() => router.back()} />
+            <T type="title">Entry not found</T>
+            <Button label="Back" onPress={() => router.back()} />
           </>
         ) : (
-          <ActivityIndicator color={colors.accent} />
+          <ActivityIndicator color={colors.text} />
         )}
       </SafeAreaView>
     );
@@ -426,514 +392,331 @@ export default function EntryFormScreen() {
 
   const busy = isSaving || isDeleting;
 
-  const labelRow = (label: string, hint: string) => (
-    <View style={styles.labelRow}>
-      <Text style={[styles.label, { color: colors.text }]}>{label}</Text>
-      <Text style={[styles.hint, { color: colors.subtext }]}>{hint}</Text>
-    </View>
-  );
-
   return (
-    <SafeAreaView
-      style={[styles.container, { backgroundColor: colors.background }]}
-    >
-      <KeyboardAvoidingView
-        style={styles.inner}
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-      >
-        <View style={styles.header}>
-          <BrutalIconButton
-            icon="chevron-back"
-            label="Back"
-            onPress={() => router.back()}
-          />
-          <Text style={[styles.title, { color: colors.text }]}>
-            {isNew ? "Add entry" : "Edit entry"}
-          </Text>
-        </View>
+    <SafeAreaView style={[styles.container, { backgroundColor: colors.bg }]}>
+      <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+        <ScreenHeader title={isNew ? "Add entry" : "Edit entry"} onBack={() => router.back()} />
 
-        <KeyboardScroll
-          style={styles.scroll}
-          contentContainerStyle={styles.form}
-          showsVerticalScrollIndicator={false}
-        >
+        <KeyboardScroll style={styles.container} contentContainerStyle={styles.form} showsVerticalScrollIndicator={false}>
           <View>
-            {labelRow("Platform", `${platforms.length} available`)}
-            <Pressable
+            <Tile
+              tone="accent"
               onPress={() => setSheetOpen(true)}
-              accessibilityRole="button"
-              accessibilityLabel={`Platform: ${platform || "none selected"}`}
-              style={[
-                styles.select,
-                {
-                  borderColor:
-                    showInvalid && !platform ? colors.error : colors.border,
-                  backgroundColor: colors.surface,
-                },
-              ]}
+              label={`Platform: ${platform || "none selected"}`}
+              style={styles.platform}
             >
-              {!!platform && <Monogram name={platform} size={28} />}
-              <Text
-                style={[
-                  styles.selectText,
-                  { color: platform ? colors.text : colors.subtext },
-                ]}
-                numberOfLines={1}
-              >
-                {platform || "Select a platform"}
-              </Text>
-              <Ionicons name="chevron-down" size={20} color={colors.text} />
-            </Pressable>
-          </View>
-
-          <View>
-            {labelRow("Username", "Optional")}
-            <BrutalTextField
-              value={username}
-              onChangeText={setUsername}
-              placeholder="Username"
-              autoCapitalize="none"
-              autoCorrect={false}
-            />
-          </View>
-
-          <View>
-            {labelRow("Email", "Optional")}
-            <BrutalTextField
-              value={email}
-              onChangeText={setEmail}
-              placeholder="Email address"
-              keyboardType="email-address"
-              autoCapitalize="none"
-              autoCorrect={false}
-            />
-          </View>
-
-          <View>
-            {labelRow("Phone", "Optional")}
-            <BrutalTextField
-              value={phone}
-              onChangeText={setPhone}
-              placeholder="Phone number"
-              keyboardType="phone-pad"
-              autoCorrect={false}
-            />
-          </View>
-
-          <View>
-            {labelRow("Website or app", "Optional · for autofill")}
-            <BrutalTextField
-              value={website}
-              onChangeText={setWebsite}
-              placeholder="e.g. instagram.com or com.instagram.android"
-              keyboardType="url"
-              autoCapitalize="none"
-              autoCorrect={false}
-            />
-          </View>
-
-          <View>
-            {labelRow("Password", "")}
-            <BrutalTextField
-              value={password}
-              onChangeText={setPassword}
-              placeholder="Password"
-              secureTextEntry={!showPassword}
-              autoCapitalize="none"
-              autoCorrect={false}
-              invalid={showInvalid && !password}
-              right={
-                <View style={styles.passwordActions}>
-                  <Pressable
-                    onPress={() => {
-                      setPassword(generatePassword(Crypto.getRandomBytes));
-                      setShowPassword(true);
-                    }}
-                    hitSlop={8}
-                    accessibilityRole="button"
-                    accessibilityLabel="Generate password"
-                  >
-                    <Text style={[styles.generate, { color: colors.accent }]}>
-                      Generate
-                    </Text>
-                  </Pressable>
-                  <Pressable
-                    onPress={() => setShowPassword((v) => !v)}
-                    hitSlop={8}
-                    accessibilityRole="button"
-                    accessibilityLabel={
-                      showPassword ? "Hide password" : "Show password"
-                    }
-                  >
-                    <Ionicons
-                      name={showPassword ? "eye-off-outline" : "eye-outline"}
-                      size={22}
-                      color={colors.text}
-                    />
-                  </Pressable>
-                </View>
-              }
-            />
-            {showPassword && (
-              <>
-                <View style={styles.meter}>
-                  {[1, 2, 3, 4].map((segment) => (
-                    <View
-                      key={segment}
-                      style={[
-                        styles.segment,
-                        {
-                          backgroundColor:
-                            segment <= strength
-                              ? strengthColor
-                              : colors.subtext,
-                          opacity: segment <= strength ? 1 : 0.3,
-                        },
-                      ]}
-                    />
-                  ))}
-                </View>
-                {strength > 0 && (
-                  <Text
-                    style={[styles.strengthLabel, { color: colors.subtext }]}
-                  >
-                    {STRENGTH_LABELS[strength]}
-                  </Text>
-                )}
-              </>
-            )}
-            {!!breachCount && (
-              <View
-                accessibilityRole="alert"
-                style={[
-                  styles.breachAlert,
-                  {
-                    borderColor: colors.error,
-                    backgroundColor: colors.error + "22",
-                  },
-                ]}
-              >
-                <Ionicons name="warning" size={20} color={colors.error} />
-                <View style={styles.breachBody}>
-                  <Text style={[styles.breachTitle, { color: colors.error }]}>
-                    Password found in data breaches
-                  </Text>
-                  <Text style={[styles.breachText, { color: colors.text }]}>
-                    This exact password appeared {breachCount.toLocaleString()}{" "}
-                    {breachCount === 1 ? "time" : "times"} in leaked databases
-                    that attackers use to break into accounts. Anyone using it
-                    anywhere is at risk. Change it here and on {platform || "the site"}.
-                  </Text>
-                </View>
+              <Avatar
+                name={platform}
+                icon={platform ? undefined : "list"}
+                color={platforms.find((p) => p.name === platform)?.color}
+                size={52}
+                tone="strong"
+              />
+              <View style={styles.flex}>
+                <T type="caption" color="onAccent">
+                  Platform, {platforms.length} available
+                </T>
+                <T type="card" color="onAccent" style={styles.platformName} numberOfLines={1}>
+                  {platform || "Select a platform"}
+                </T>
               </View>
+              <Icon name="chevron-down" color="onAccent" />
+            </Tile>
+            {showInvalid && !platform && (
+              <T type="caption" color="danger" style={styles.fieldError} accessibilityRole="alert">
+                Choose a platform.
+              </T>
             )}
           </View>
+
+          <Field label="Username" hint="Optional" value={username} onChangeText={setUsername} placeholder="Username" autoCapitalize="none" autoCorrect={false} />
+          <Field
+            label="Email"
+            hint="Optional"
+            value={email}
+            onChangeText={setEmail}
+            placeholder="Email address"
+            keyboardType="email-address"
+            autoCapitalize="none"
+            autoCorrect={false}
+          />
+          <Field label="Phone" hint="Optional" value={phone} onChangeText={setPhone} placeholder="Phone number" keyboardType="phone-pad" autoCorrect={false} />
+          <Field
+            label="Website or app"
+            hint="Optional · for autofill"
+            value={website}
+            onChangeText={setWebsite}
+            placeholder="e.g. instagram.com or com.instagram.android"
+            keyboardType="url"
+            autoCapitalize="none"
+            autoCorrect={false}
+          />
+
+          <Field
+            label="Password"
+            tone="strong"
+            value={password}
+            onChangeText={setPassword}
+            placeholder="Password"
+            secureTextEntry={!showPassword}
+            autoCapitalize="none"
+            autoCorrect={false}
+            invalid={showInvalid && !password}
+            corner={
+              <IconButton
+                icon={showPassword ? "eye-off" : "eye"}
+                label={showPassword ? "Hide password" : "Show password"}
+                color="onStrong"
+                onPress={() => setShowPassword((v) => !v)}
+              />
+            }
+            right={
+              <Button
+                label="Generate"
+                kind="accent"
+                onPress={() => {
+                  setPassword(generatePassword(Crypto.getRandomBytes));
+                  setShowPassword(true);
+                }}
+              />
+            }
+            footer={
+              showPassword ? (
+                <View style={styles.strength}>
+                  <View style={styles.meter}>
+                    {[1, 2, 3, 4].map((segment) => (
+                      <View
+                        key={segment}
+                        style={[styles.segment, { backgroundColor: segment <= strength ? colors.strongHighlight : colors.strongTrack }]}
+                      />
+                    ))}
+                  </View>
+                  {strength > 0 && (
+                    <T type="caption" color="onStrong">
+                      {STRENGTH_LABELS[strength]}
+                    </T>
+                  )}
+                </View>
+              ) : (
+                <View style={styles.passwordEnd} />
+              )
+            }
+          />
+          {!!breachCount && (
+            <Tile style={styles.breach}>
+              <Icon name="triangle-alert" color="danger" />
+              <View style={styles.flex} accessible accessibilityRole="alert">
+                <T type="row" color="danger">
+                  Password found in data breaches
+                </T>
+                <T type="caption">
+                  This exact password appeared {breachCount.toLocaleString()}{" "}
+                  {breachCount === 1 ? "time" : "times"} in leaked databases
+                  that attackers use to break into accounts. Anyone using it
+                  anywhere is at risk. Change it here and on {platform || "the site"}.
+                </T>
+              </View>
+            </Tile>
+          )}
 
           {!isNew && history.length > 0 && (
-            <View
-              style={[
-                styles.protect,
-                { borderColor: colors.border, backgroundColor: colors.surface },
-              ]}
-            >
-              <View style={styles.protectRow}>
-                <Ionicons name="time-outline" size={20} color={colors.text} />
-                <View style={styles.protectText}>
-                  <Text style={[styles.protectTitle, { color: colors.text }]}>
-                    Password history
-                  </Text>
-                  <Text style={[styles.protectSub, { color: colors.subtext }]}>
-                    Earlier passwords of this login, newest first
-                  </Text>
-                </View>
-                <Pressable
-                  onPress={clearHistory}
-                  accessibilityRole="button"
-                  accessibilityLabel="Clear password history"
-                  hitSlop={8}
-                >
-                  <Text style={[styles.historyClear, { color: colors.error }]}>Clear</Text>
-                </Pressable>
-              </View>
+            <RowTile>
+              <Row
+                icon="clock"
+                title="Password history"
+                sub="Earlier passwords of this login, newest first"
+                right={<TextButton label="Clear" name="Clear password history" onPress={clearHistory} />}
+              />
               {history.map((h, i) => (
-                <View key={h.changedAt + ":" + i} style={[styles.protectRow, styles.protectPin]}>
-                  <View style={styles.protectText}>
-                    <Text
-                      style={[styles.historyPassword, { color: colors.text }]}
-                      numberOfLines={1}
-                      selectable={shownOld === i}
-                    >
+                <View key={h.changedAt + ":" + i} style={styles.historyRow}>
+                  <View style={styles.flex}>
+                    <T type="row" style={styles.mono} numberOfLines={shownOld === i ? undefined : 1} selectable={shownOld === i}>
                       {shownOld === i ? h.password : "••••••••••"}
-                    </Text>
-                    <Text style={[styles.protectSub, { color: colors.subtext }]}>
+                    </T>
+                    <T type="caption" color="muted">
                       Replaced {new Date(h.changedAt).toLocaleDateString()}
-                    </Text>
+                    </T>
                   </View>
-                  <Pressable
+                  <IconButton
+                    icon={shownOld === i ? "eye-off" : "eye"}
+                    label={shownOld === i ? "Hide old password" : "Show old password"}
                     onPress={() => setShownOld(shownOld === i ? null : i)}
-                    accessibilityRole="button"
-                    accessibilityLabel={shownOld === i ? "Hide old password" : "Show old password"}
-                    hitSlop={8}
-                  >
-                    <Ionicons
-                      name={shownOld === i ? "eye-off-outline" : "eye-outline"}
-                      size={20}
-                      color={colors.text}
-                    />
-                  </Pressable>
-                  <Pressable
+                  />
+                  <IconButton
+                    icon="copy"
+                    label="Copy old password"
                     onPress={async () => {
                       await copySecret(h.password);
                       showSnackbar("Old password copied · clears in 30 s");
                     }}
-                    accessibilityRole="button"
-                    accessibilityLabel="Copy old password"
-                    hitSlop={8}
-                  >
-                    <Ionicons name="copy-outline" size={20} color={colors.text} />
-                  </Pressable>
+                  />
                 </View>
               ))}
-            </View>
+            </RowTile>
           )}
 
-          <View
-            style={[
-              styles.protect,
-              { borderColor: colors.border, backgroundColor: colors.surface },
-            ]}
-          >
-            <View style={styles.protectRow}>
-              <Ionicons name="keypad-outline" size={20} color={colors.text} />
-              <View style={styles.protectText}>
-                <Text style={[styles.protectTitle, { color: colors.text }]}>2FA code</Text>
-                <Text style={[styles.protectSub, { color: colors.subtext }]}>
-                  {totp
-                    ? "The 6-digit code this site asks for after the password"
-                    : "On the site, turn on two-factor login with an authenticator app, then scan its QR code"}
-                </Text>
-              </View>
-            </View>
+          <Tile tone="soft" style={styles.totp}>
+            <T type="section" color="onSoft">
+              2FA code
+            </T>
+            <T color="onSoft">
+              {totp
+                ? "The 6-digit code this site asks for after the password"
+                : "On the site, turn on two-factor login with an authenticator app, then scan its QR code"}
+            </T>
             {totp ? (
-              <View style={[styles.protectRow, styles.protectPin]}>
-                <View style={styles.protectText}>
-                  <TotpCode config={totp} />
+              <>
+                <TotpCode config={totp} color="onSoft" size={34} />
+                <View style={styles.buttons}>
+                  <Button
+                    label="Copy code"
+                    icon="copy"
+                    kind="strong"
+                    style={styles.grow}
+                    onPress={async () => {
+                      await copySecret(totpCode(totp).code);
+                      showSnackbar("2FA code copied · clears in 30 s");
+                    }}
+                  />
+                  <Button label="Remove" kind="paper" onPress={removeTotp} />
                 </View>
-                <Pressable
-                  onPress={async () => {
-                    await copySecret(totpCode(totp).code);
-                    showSnackbar("2FA code copied · clears in 30 s");
-                  }}
-                  accessibilityRole="button"
-                  accessibilityLabel="Copy 2FA code"
-                  hitSlop={8}
-                >
-                  <Ionicons name="copy-outline" size={20} color={colors.text} />
-                </Pressable>
-                <Pressable onPress={removeTotp} accessibilityRole="button" accessibilityLabel="Remove 2FA key" hitSlop={8}>
-                  <Text style={[styles.historyClear, { color: colors.error }]}>Remove</Text>
-                </Pressable>
-              </View>
-            ) : null}
-            {totp && (
-              <View style={[styles.protectRow, styles.protectPin]}>
-                <Ionicons name="desktop-outline" size={20} color={colors.text} />
-                <View style={styles.protectText}>
-                  <Text style={[styles.protectTitle, { color: colors.text }]}>Show in browser extension</Text>
-                  <Text style={[styles.protectSub, { color: colors.subtext }]}>
-                    {!syncOn
-                      ? "This login doesn't sync, so its 2FA key stays on this phone."
-                      : totpSync
-                        ? "The key syncs to your browser, which can then show and fill this code."
-                        : "Off: the key stays on this phone. The login still syncs, without it."}
-                  </Text>
-                </View>
-                {syncOn && <ToggleSwitch value={totpSync} onValueChange={setTotpSync} label="Show this 2FA code in the browser extension" />}
-              </View>
-            )}
-            {totp ? null : (
-              <View style={styles.protectPin}>
-                <View style={styles.totpButtons}>
-                  <NeoBrutalButton label="Scan QR code" onPress={() => setScannerOpen(true)} />
-                  <NeoBrutalButton label="Enter key" variant="surface" onPress={() => setKeyEntryOpen((v) => !v)} />
+              </>
+            ) : (
+              <>
+                <View style={styles.buttons}>
+                  <Button label="Scan QR code" icon="qr-code" kind="strong" style={styles.grow} onPress={() => setScannerOpen(true)} />
+                  <Button label="Enter key" kind="paper" onPress={() => setKeyEntryOpen((v) => !v)} />
                 </View>
                 {keyEntryOpen && (
                   <View style={styles.totpKey}>
-                    <BrutalTextField
+                    <Field
                       value={totpKey}
                       onChangeText={(v) => {
                         setTotpKey(v);
                         setTotpError("");
                       }}
                       placeholder="Setup key, e.g. JBSW Y3DP EHPK 3PXP"
+                      accessibilityLabel="2FA setup key"
                       autoCapitalize="characters"
                       autoCorrect={false}
                       invalid={!!totpError}
                       onSubmitEditing={addTypedKey}
                     />
-                    {!!totpError && <Text style={[styles.protectSub, { color: colors.error }]}>{totpError}</Text>}
-                    <NeoBrutalButton label="Add key" onPress={addTypedKey} />
+                    {!!totpError && (
+                      <T type="label" color="onSoft" accessibilityRole="alert">
+                        {totpError}
+                      </T>
+                    )}
+                    <Button label="Add key" kind="strong" onPress={addTypedKey} />
                   </View>
                 )}
-              </View>
+              </>
             )}
-          </View>
+          </Tile>
+          {totp && (
+            <RowTile>
+              <Row
+                icon="monitor"
+                title="Show in browser extension"
+                sub={
+                  !syncOn
+                    ? "This login doesn't sync, so its 2FA key stays on this phone."
+                    : totpSync
+                      ? "The key syncs to your browser, which can then show and fill this code."
+                      : "Off: the key stays on this phone. The login still syncs, without it."
+                }
+                label="Show this 2FA code in the browser extension"
+                toggle={syncOn ? totpSync : undefined}
+                onPress={syncOn ? () => setTotpSync(!totpSync) : undefined}
+              />
+            </RowTile>
+          )}
 
-          <View>
-            {labelRow("Notes", "Optional")}
-            <BrutalTextField
-              value={notes}
-              onChangeText={setNotes}
-              placeholder="Anything else worth remembering"
-              multiline
-              numberOfLines={2}
-              textAlignVertical="top"
-              style={styles.notes}
+          <Field
+            label="Notes"
+            hint="Optional"
+            value={notes}
+            onChangeText={setNotes}
+            placeholder="Anything else worth remembering"
+            multiline
+            numberOfLines={2}
+            textAlignVertical="top"
+            style={styles.notes}
+          />
+
+          <RowTile>
+            <Row
+              icon="refresh-cw"
+              title="Sync with my browser"
+              sub="Off: this login stays only on this phone and is never synced"
+              toggle={syncOn}
+              onPress={() => setSyncOn(!syncOn)}
             />
-          </View>
-
-          <View
-            style={[
-              styles.protect,
-              { borderColor: colors.border, backgroundColor: colors.surface },
-            ]}
-          >
-            <View style={styles.protectRow}>
-              <Ionicons name="sync-outline" size={20} color={colors.text} />
-              <View style={styles.protectText}>
-                <Text style={[styles.protectTitle, { color: colors.text }]}>
-                  Sync with my browser
-                </Text>
-                <Text style={[styles.protectSub, { color: colors.subtext }]}>
-                  Off: this login stays only on this phone and is never synced
-                </Text>
-              </View>
-              <ToggleSwitch value={syncOn} onValueChange={setSyncOn} label="Sync with my browser" />
-            </View>
-
-            <View style={[styles.protectRow, styles.protectPin]}>
-              <Ionicons name="lock-closed-outline" size={20} color={colors.text} />
-              <View style={styles.protectText}>
-                <Text style={[styles.protectTitle, { color: colors.text }]}>
-                  Require PIN to view or use
-                </Text>
-                <Text style={[styles.protectSub, { color: colors.subtext }]}>
-                  Asks for a PIN to show, copy, open or autofill this login
-                </Text>
-              </View>
-              <ToggleSwitch
-                value={requirePin}
-                onValueChange={(v) => {
-                  setRequirePin(v);
-                  if (!v) setCustomPin(null);
-                }}
-                label="Require PIN to view or use"
-              />
-            </View>
-
+            <Row
+              icon="lock"
+              title="Require PIN to view or use"
+              sub="Asks for a PIN to show, copy, open or autofill this login"
+              toggle={requirePin}
+              onPress={() => {
+                setRequirePin(!requirePin);
+                if (requirePin) setCustomPin(null);
+              }}
+            />
             {requirePin && (
-              <View style={[styles.protectRow, styles.protectPin]}>
-                <Ionicons name="key-outline" size={20} color={colors.text} />
-                <View style={styles.protectText}>
-                  <Text style={[styles.protectTitle, { color: colors.text }]}>
-                    {customPin ? "Separate PIN set" : "Using your main PIN"}
-                  </Text>
-                  <Text style={[styles.protectSub, { color: colors.subtext }]}>
-                    {customPin
+              <>
+                <Row
+                  icon="key-round"
+                  title={customPin ? "Separate PIN set" : "Using your main PIN"}
+                  sub={
+                    customPin
                       ? "Only this PIN opens this login. If you forget it, the login stays locked."
-                      : "Set a different PIN just for this login (optional)"}
-                  </Text>
+                      : "Set a different PIN just for this login (optional)"
+                  }
+                />
+                <View style={styles.pinButtons}>
+                  <Button label={customPin ? "Change" : "Set PIN"} kind="chip" onPress={() => setPinStage("set")} />
+                  {customPin && <Button label="Remove" kind="danger" onPress={() => setCustomPin(null)} />}
                 </View>
-                <Pressable
-                  onPress={() => setPinStage("set")}
-                  accessibilityRole="button"
-                  hitSlop={8}
-                >
-                  <Text style={[styles.pinLink, { color: colors.accent }]}>
-                    {customPin ? "Change" : "Set PIN"}
-                  </Text>
-                </Pressable>
-                {customPin && (
-                  <Pressable
-                    onPress={() => setCustomPin(null)}
-                    accessibilityRole="button"
-                    hitSlop={8}
-                  >
-                    <Text style={[styles.pinLink, { color: colors.error }]}>Remove</Text>
-                  </Pressable>
-                )}
-              </View>
+              </>
             )}
-
-            <View style={[styles.protectRow, styles.protectPin]}>
-              <Ionicons name="trash-outline" size={20} color={colors.text} />
-              <View style={styles.protectText}>
-                <Text style={[styles.protectTitle, { color: colors.text }]}>
-                  Delete after wrong PINs
-                </Text>
-                <Text style={[styles.protectSub, { color: colors.subtext }]}>
-                  Silently deletes this login with no warning. Counts wrong
-                  entries of your main PIN and, if set, this login&apos;s own PIN.
-                </Text>
-              </View>
-              <ToggleSwitch
-                value={selfDestruct}
-                onValueChange={setSelfDestruct}
-                label="Delete this login after wrong PINs"
-              />
-            </View>
-
+            <Row
+              icon="trash-2"
+              title="Delete after wrong PINs"
+              sub="Silently deletes this login with no warning. Counts wrong entries of your main PIN and, if set, this login's own PIN."
+              label="Delete this login after wrong PINs"
+              toggle={selfDestruct}
+              onPress={() => setSelfDestruct(!selfDestruct)}
+            />
             {selfDestruct && (
-              <View>
-                <Text style={[styles.protectTitle, { color: colors.text }]}>
-                  Wrong PINs before it is deleted
-                </Text>
-                <BrutalTextField
+              <View style={styles.limit}>
+                <T type="label">Wrong PINs before it is deleted</T>
+                <Field
+                  onTile
                   value={destructLimit}
                   onChangeText={(t) => setDestructLimit(t.replace(/[^0-9]/g, "").slice(0, 2))}
                   placeholder="5"
                   keyboardType="number-pad"
                   invalid={showInvalid && !isValidLimit(Number(destructLimit))}
                   accessibilityLabel="Wrong PINs before this login is deleted"
-                  containerStyle={styles.limitField}
                 />
                 {Number(destructLimit) > 0 && Number(destructLimit) <= 2 && (
-                  <Text style={[styles.protectSub, { color: colors.error }]}>
+                  <T type="caption" color="danger">
                     Careful: a typo could delete this login.
-                  </Text>
+                  </T>
                 )}
               </View>
             )}
-          </View>
-
-          {!!error && (
-            <Text style={[styles.error, { color: colors.error }]}>{error}</Text>
-          )}
+          </RowTile>
         </KeyboardScroll>
 
         <View style={styles.actions}>
-          <NeoBrutalButton
-            label={
-              isSaving ? "Saving..." : isNew ? "Save entry" : "Save changes"
-            }
-            onPress={() => handleSave()}
-            disabled={busy}
-          />
-          {!isNew && (
-            <Pressable
-              onPress={confirmDelete}
-              disabled={busy}
-              accessibilityRole="button"
-              style={[
-                styles.deleteButton,
-                { borderColor: colors.error, opacity: busy ? 0.5 : 1 },
-              ]}
-            >
-              <Text style={[styles.deleteText, { color: colors.error }]}>
-                {isDeleting ? "Deleting..." : "Delete entry"}
-              </Text>
-            </Pressable>
+          {!!error && (
+            <T type="label" color="danger" accessibilityRole="alert">
+              {error}
+            </T>
           )}
+          <Button big label={isSaving ? "Saving..." : isNew ? "Save entry" : "Save changes"} onPress={() => handleSave()} disabled={busy} />
+          {!isNew && <Button label={isDeleting ? "Deleting..." : "Delete entry"} kind="danger" onPress={confirmDelete} disabled={busy} />}
         </View>
       </KeyboardAvoidingView>
 
@@ -975,182 +758,39 @@ export default function EntryFormScreen() {
   );
 }
 
+/** Small text action at the end of a row. */
+function TextButton({ label, name, onPress }: { label: string; name: string; onPress: () => void }) {
+  return (
+    <Press fg="danger" onPress={onPress} accessibilityLabel={name} style={styles.textButton}>
+      <T type="label" color="danger">
+        {label}
+      </T>
+    </Press>
+  );
+}
+
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
-  inner: {
-    flex: 1,
-    paddingHorizontal: 16,
-    paddingTop: 16,
-    gap: 12,
-  },
-  centered: {
-    justifyContent: "center",
-    alignItems: "center",
-    gap: 16,
-  },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 14,
-  },
-  title: {
-    fontSize: 26,
-    fontWeight: "900",
-  },
-  scroll: {
-    flex: 1,
-  },
-  form: {
-    gap: 14,
-    paddingBottom: 16,
-  },
-  labelRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-    marginBottom: 6,
-  },
-  label: {
-    fontSize: 14,
-    fontWeight: "800",
-  },
-  hint: {
-    fontSize: 13,
-    fontWeight: "600",
-  },
-  select: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    borderWidth: BORDER_WIDTH,
-    borderRadius: RADIUS,
-    paddingHorizontal: 14,
-    minHeight: 50,
-  },
-  selectText: {
-    flex: 1,
-    fontSize: 15,
-    fontWeight: "700",
-  },
-  passwordActions: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 14,
-  },
-  generate: {
-    fontSize: 13,
-    fontWeight: "800",
-  },
-  meter: {
-    flexDirection: "row",
-    gap: 6,
-    marginTop: 10,
-  },
-  segment: {
-    flex: 1,
-    height: 6,
-    borderRadius: 3,
-  },
-  strengthLabel: {
-    fontSize: 12,
-    fontWeight: "700",
-    marginTop: 4,
-  },
-  notes: {
-    minHeight: 64,
-  },
-  error: {
-    fontSize: 13,
-    fontWeight: "700",
-  },
-  breachAlert: {
-    flexDirection: "row",
-    gap: 10,
-    borderWidth: BORDER_WIDTH,
-    borderRadius: RADIUS,
-    padding: 12,
-    marginTop: 12,
-  },
-  breachBody: {
-    flex: 1,
-    gap: 2,
-  },
-  breachTitle: {
-    fontSize: 14,
-    fontWeight: "900",
-  },
-  breachText: {
-    fontSize: 13,
-    fontWeight: "600",
-    lineHeight: 18,
-  },
-  protect: {
-    borderWidth: BORDER_WIDTH,
-    borderRadius: RADIUS,
-    padding: 14,
-    gap: 12,
-  },
-  protectRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-  },
-  protectPin: {
-    paddingTop: 12,
-    borderTopWidth: 1,
-    borderTopColor: "rgba(128,128,128,0.35)",
-  },
-  protectText: {
-    flex: 1,
-    gap: 2,
-  },
-  protectTitle: {
-    fontSize: 14,
-    fontWeight: "800",
-  },
-  protectSub: {
-    fontSize: 12,
-    fontWeight: "600",
-  },
-  historyPassword: {
-    fontSize: 15,
-    fontWeight: "700",
-    fontFamily: Platform.OS === "ios" ? "Menlo" : "monospace",
-  },
-  historyClear: {
-    fontSize: 13,
-    fontWeight: "800",
-  },
-  totpButtons: {
-    flexDirection: "row",
-    gap: 10,
-  },
-  totpKey: {
-    marginTop: 10,
-    gap: 8,
-  },
-  limitField: {
-    marginTop: 6,
-  },
-  pinLink: {
-    fontSize: 13,
-    fontWeight: "800",
-  },
-  actions: {
-    gap: 10,
-    paddingBottom: 8,
-  },
-  deleteButton: {
-    borderWidth: BORDER_WIDTH,
-    borderRadius: 16,
-    paddingVertical: 14,
-    alignItems: "center",
-    marginRight: 3,
-  },
-  deleteText: {
-    fontSize: 16,
-    fontWeight: "800",
-  },
+  container: { flex: 1 },
+  flex: { flex: 1 },
+  grow: { flexGrow: 1 },
+  centered: { justifyContent: "center", alignItems: "center", gap: 16 },
+  form: { gap: GAP, paddingHorizontal: PAGE, paddingTop: 4, paddingBottom: 16 },
+  platform: { flexDirection: "row", alignItems: "center", gap: 14 },
+  platformName: { fontSize: 24, lineHeight: 30 },
+  fieldError: { marginTop: 6, marginHorizontal: PAGE },
+  strength: { gap: 6, paddingBottom: 10, paddingTop: 4 },
+  meter: { flexDirection: "row", gap: 6 },
+  segment: { flex: 1, height: 8, borderRadius: 4 },
+  passwordEnd: { height: 8 },
+  breach: { flexDirection: "row", gap: 12 },
+  historyRow: { flexDirection: "row", alignItems: "center", paddingLeft: PAGE, paddingRight: 6, minHeight: 56 },
+  mono: { fontFamily: Platform.OS === "ios" ? "Menlo" : "monospace", fontWeight: "bold" },
+  totp: { gap: 8 },
+  buttons: { flexDirection: "row", flexWrap: "wrap", gap: 8, marginTop: 6 },
+  totpKey: { gap: 8 },
+  notes: { minHeight: 64 },
+  pinButtons: { flexDirection: "row", gap: 8, paddingLeft: PAGE + 36, paddingBottom: 8 },
+  limit: { gap: 8, paddingHorizontal: PAGE, paddingBottom: 12 },
+  actions: { gap: 4, paddingHorizontal: PAGE, paddingTop: 8, paddingBottom: 8 },
+  textButton: { minWidth: 48, minHeight: 48, alignItems: "center", justifyContent: "center", borderRadius: 14 },
 });

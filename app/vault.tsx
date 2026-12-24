@@ -1,18 +1,14 @@
-import {
-  BrutalChip,
-  BrutalIconButton,
-  BrutalTextField,
-  Monogram,
-  useSnackbar,
-} from "@/components/Brutal";
+import { Button, Chip, EmptyTile, IconButton, SearchField, T, Tile, useSnackbar, type IconName } from "@/components/Bento";
+import { BottomBar, BOTTOM_BAR_SPACE } from "@/components/BottomBar";
+import { FilterSheet, type PlatformFilter } from "@/components/FilterSheet";
+import { ItemCard, type CardAction } from "@/components/ItemCard";
 import { AppDialog, AppDialogOption } from "@/components/AppDialog";
-import { NeoBrutalCard } from "@/components/NeoBrutalCard";
 import { TotpCode } from "@/components/TotpCode";
 import { totpCode } from "@/utils/totp";
 import { lastBackupAt } from "@/utils/backup";
 import { backupAge, backupDue } from "@/utils/recovery-kit";
 import AsyncStorage from "@react-native-async-storage/async-storage";
-import { BORDER_WIDTH, RADIUS } from "@/constants/theme";
+import { GAP, PAGE } from "@/constants/theme";
 import { useAuth } from "@/context/AuthContext";
 import { usePlatforms } from "@/context/PlatformsContext";
 import { useSecurity } from "@/context/SecurityContext";
@@ -25,32 +21,29 @@ import { onVaultSynced } from "@/utils/browser-sync";
 import { filterEntries, usedCategories } from "@/utils/vault-filter";
 import { loadEncryptedVault, VaultEntry } from "@/utils/vault-storage";
 import { addressText, expiryText, isLogin, itemSummary, KIND_LABELS, type ItemKind } from "@/utils/vault-items";
-import { Ionicons } from "@expo/vector-icons";
 import { useFocusEffect } from "@react-navigation/native";
 import * as Clipboard from "expo-clipboard";
 import { copySecret } from "@/utils/clipboard";
 import { Redirect, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import {
-  ActivityIndicator,
-  FlatList,
-  Pressable,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { ActivityIndicator, FlatList, ScrollView, StyleSheet, View } from "react-native";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 
 const REVEAL_MS = 15_000;
+/** How long a copy button shows its check mark. */
+const COPIED_MS = 1500;
+/** With more codes than this, each one is drawn smaller. */
+const MANY_CODES = 5;
 
 // Same grouping as the browser extension.
 type Section = "login" | "wallet" | "codes";
 const SECTIONS = [
-  { key: "login", label: "Logins", icon: "key-outline" },
-  { key: "wallet", label: "Wallet", icon: "wallet-outline" },
-  { key: "codes", label: "Authenticator", icon: "time-outline" },
+  { key: "login", label: "Home", icon: "house", selectedIcon: "house-bold" },
+  { key: "wallet", label: "Wallet", icon: "wallet", selectedIcon: "wallet-bold" },
+  { key: "codes", label: "Codes", icon: "clock", selectedIcon: "clock-bold" },
 ] as const;
+const KIND_ICON: Record<ItemKind, IconName> = { card: "credit-card", address: "map-pin", note: "sticky-note" };
+const KIND_CHIPS: Record<ItemKind, string> = { card: "Cards", address: "Addresses", note: "Notes" };
 
 export default function VaultScreen() {
   const { vaultKey, lock, verifyCurrentPin } = useAuth();
@@ -59,6 +52,7 @@ export default function VaultScreen() {
   const { platforms } = usePlatforms();
   const router = useRouter();
   const colors = useThemeColors();
+  const insets = useSafeAreaInsets();
   const [snackbar, showSnackbar] = useSnackbar();
   const { breachAlerts } = useSecurity();
 
@@ -72,7 +66,13 @@ export default function VaultScreen() {
     {},
   );
   const [query, setQuery] = useState("");
-  const [category, setCategory] = useState<string | null>(null);
+  const [filter, setFilter] = useState<PlatformFilter>({ category: null, platform: null });
+  const [only2fa, setOnly2fa] = useState(false);
+  const [onlyPin, setOnlyPin] = useState(false);
+  const [filterOpen, setFilterOpen] = useState(false);
+  // The copy button showing a check mark, as "<entry id>:<label>".
+  const [copied, setCopied] = useState("");
+  const copiedTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [kindFilter, setKindFilter] = useState<ItemKind | null>(null);
   const [section, setSection] = useState<Section>("login");
   // Add on the Authenticator tab: the next login tapped gets a 2FA key.
@@ -125,14 +125,25 @@ export default function VaultScreen() {
     () => usedCategories((entries ?? []).filter(isLogin), platforms),
     [entries, platforms],
   );
-  const activeCategory =
-    category && categories.includes(category) ? category : null;
+  // Platforms in use, for the filter sheet.
+  const used = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const e of (entries ?? []).filter(isLogin)) counts.set(e.platform, (counts.get(e.platform) ?? 0) + 1);
+    return [...counts]
+      .map(([name, count]) => ({ name, count, color: platforms.find((p) => p.name === name)?.color }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, [entries, platforms]);
+  // A filter whose last login is gone stops applying.
+  const category = filter.category && categories.includes(filter.category) ? filter.category : null;
+  const platform = filter.platform && used.some((p) => p.name === filter.platform) ? filter.platform : null;
   const visible = useMemo(() => {
-    const pool = (entries ?? []).filter((e) =>
-      section === "wallet" ? !!e.kind && (!kindFilter || e.kind === kindFilter) : isLogin(e) && (section === "login" || !!e.totp),
-    );
-    return filterEntries(pool, query, section === "login" ? activeCategory : null, platforms);
-  }, [entries, query, activeCategory, kindFilter, section, platforms]);
+    const pool = (entries ?? []).filter((e) => {
+      if (section === "wallet") return !!e.kind && (!kindFilter || e.kind === kindFilter);
+      if (section === "codes") return isLogin(e) && !!e.totp;
+      return isLogin(e) && (!platform || e.platform === platform) && (!only2fa || !!e.totp) && (!onlyPin || !!e.requirePin);
+    });
+    return filterEntries(pool, query, section === "login" ? category : null, platforms);
+  }, [entries, query, category, platform, only2fa, onlyPin, kindFilter, section, platforms]);
 
   // Opt-in breach check, one entry at a time. A failed lookup (offline) just
   // leaves that entry unmarked; results are cached per session in breach.ts.
@@ -201,17 +212,33 @@ export default function VaultScreen() {
     showSnackbar(`${label} copied`);
   };
 
-  // Copy button: pick what to copy (username / email / phone / password).
-  // With only a password there is nothing to choose, so it copies directly.
-  const startCopy = async (entry: VaultEntry) => {
+  // Home copy buttons: the PIN first if the login needs one, then the same copy as everywhere.
+  const copyFrom = async (entry: VaultEntry, label: string, copy: () => Promise<void>) => {
     if (!(await unlockEntry(entry))) return;
-    if (entry.kind) return setCopyEntry(entry);
-    const hasDetails = !!(entry.username || entry.email || entry.phone);
-    if (hasDetails) {
-      setCopyEntry(entry);
-    } else {
-      await copyPassword(entry.password);
-    }
+    await copy();
+    setCopied(`${entry.id}:${label}`);
+    clearTimeout(copiedTimer.current);
+    copiedTimer.current = setTimeout(() => setCopied(""), COPIED_MS);
+  };
+  const loginActions = (e: VaultEntry): CardAction[] => {
+    const action = (label: string, name: string, copy: () => Promise<void>): CardAction => ({
+      label,
+      name,
+      copied: copied === `${e.id}:${label}`,
+      onPress: () => copyFrom(e, label, copy),
+    });
+    return [
+      ...(e.username ? [action("User", "Copy username", () => copyDetail("Username", e.username!))] : []),
+      ...(e.phone ? [action("Phone", "Copy phone", () => copyDetail("Phone", e.phone!))] : []),
+      ...(e.email ? [action("Email", "Copy email", () => copyDetail("Email", e.email!))] : []),
+      ...(e.password ? [action("Pass", "Copy password", () => copyPassword(e.password))] : []),
+      ...(e.totp ? [action("Code", "Copy 2FA code", () => copyTotp(e))] : []),
+    ];
+  };
+
+  // Wallet copy button: pick what to copy.
+  const startCopy = async (entry: VaultEntry) => {
+    if (await unlockEntry(entry)) setCopyEntry(entry);
   };
 
   // Card numbers, CVVs and notes are secrets: wiped from the clipboard after 30 s.
@@ -234,34 +261,15 @@ export default function VaultScreen() {
     return e.notes ? [{ label: "Note text", onPress: secret("Note", e.notes) }] : [];
   };
 
-  const copyOptions: AppDialogOption[] = copyEntry?.kind
-    ? itemCopyOptions(copyEntry)
-    : copyEntry
-    ? [
-        ...(
-          [
-            ["Username", copyEntry.username],
-            ["Email", copyEntry.email],
-            ["Phone", copyEntry.phone],
-          ] as const
-        )
-          .filter(([, value]) => !!value)
-          .map(([label, value]) => ({
-            label: `${label}: ${value}`,
-            onPress: () => copyDetail(label, value!),
-          })),
-        {
-          label: "Password (clears in 30 s)",
-          onPress: () => copyPassword(copyEntry.password),
-        },
-      ]
-    : [];
+  const copyTotp = async (entry: VaultEntry) => {
+    await copySecret(totpCode(entry.totp!).code);
+    showSnackbar("2FA code copied · clears in 30 s");
+  };
 
   // Protected codes show after the PIN, for as long as a revealed password does.
   const copyCode = async (entry: VaultEntry) => {
     if (entry.requirePin && !revealed[entry.id]) return toggleReveal(entry);
-    await copySecret(totpCode(entry.totp!).code);
-    showSnackbar("2FA code copied · clears in 30 s");
+    await copyTotp(entry);
   };
 
   const openEntry = async (entry: VaultEntry) => {
@@ -280,323 +288,233 @@ export default function VaultScreen() {
       onPress: () => router.push({ pathname: "/item/[id]", params: { id: "new", kind: k } }),
     })),
   ];
-  const KIND_ICON = { card: "card-outline", address: "home-outline", note: "document-text-outline" } as const;
 
   const count = entries?.length ?? 0;
-  const sectionCount = (k: Section) =>
-    (entries ?? []).filter((e) => (k === "wallet" ? !!e.kind : isLogin(e) && (k === "login" || !!e.totp))).length;
+  const clearFilters = () => {
+    setFilter({ category: null, platform: null });
+    setOnly2fa(false);
+    setOnlyPin(false);
+    setKindFilter(null);
+  };
   const add = () => {
     if (section === "login") router.push({ pathname: "/entry/[id]", params: { id: "new" } });
     else if (section === "codes") {
       setPickForCode(true);
       setSection("login");
-      setCategory(null);
+      clearFilters();
     } else if (kindFilter) router.push({ pathname: "/item/[id]", params: { id: "new", kind: kindFilter } });
     else setAddOpen(true);
   };
 
-  return (
-    <SafeAreaView
-      style={[styles.container, { backgroundColor: colors.background }]}
-    >
-      <View style={styles.header}>
-        <View style={styles.headerText}>
-          <Text style={[styles.title, { color: colors.text }]}>Your Vault</Text>
-          <Text style={[styles.subtitle, { color: colors.subtext }]}>
-            {count} {count === 1 ? "item" : "items"} · on this device
-          </Text>
-        </View>
-        <View style={styles.headerActions}>
-          <BrutalIconButton icon="lock-closed" label="Lock now" onPress={lock} />
-          <BrutalIconButton
-            icon="settings-outline"
-            label="Settings"
-            onPress={() => router.push("/settings")}
-          />
-        </View>
-      </View>
+  const filtered = !!query.trim() || (section === "wallet" ? !!kindFilter : section === "login" && (!!category || !!platform || only2fa || onlyPin));
+  const hasAny = (entries ?? []).some((e) => (section === "wallet" ? !!e.kind : isLogin(e) && (section === "login" || !!e.totp)));
+  const codeSize = visible.length > MANY_CODES ? 28 : 40;
 
-      <BrutalTextField
-        value={query}
-        onChangeText={setQuery}
-        placeholder="Search vault"
-        autoCapitalize="none"
-        autoCorrect={false}
-        returnKeyType="search"
-        accessibilityLabel="Search vault"
-        left={
-          <Ionicons
-            name="search"
-            size={18}
-            color={colors.subtext}
-            style={styles.searchIcon}
-          />
+  const empty =
+    filtered && hasAny ? (
+      <EmptyTile icon="search" title="Nothing found" body="No items match your search or filters.">
+        <Button label="Clear filters" kind="strong" onPress={() => { clearFilters(); setQuery(""); }} />
+      </EmptyTile>
+    ) : (
+      <EmptyTile
+        icon={section === "codes" ? "clock" : section === "wallet" ? "wallet" : "key-round"}
+        title="Nothing here yet"
+        body={
+          section === "codes"
+            ? "Tap Add, pick a login, then scan the QR code the site shows when you turn on two-factor login."
+            : section === "wallet"
+              ? `Tap Add to save a ${kindFilter ? KIND_LABELS[kindFilter].toLowerCase() : "card, address or note"}.`
+              : "Add a login to see it in this list."
         }
       />
+    );
 
-      <View style={styles.sections} accessibilityRole="tablist">
-        {SECTIONS.map(({ key, label, icon }) => {
-          const selected = section === key;
-          const n = sectionCount(key);
-          return (
-            <Pressable
-              key={key}
-              onPress={() => {
-                setSection(key);
-                setPickForCode(false);
-              }}
-              accessibilityRole="tab"
-              accessibilityState={{ selected }}
-              accessibilityLabel={`${label}, ${n}`}
-              style={[
-                styles.sectionTab,
-                { borderColor: colors.border, backgroundColor: selected ? colors.accent : colors.surface },
-              ]}
-            >
-              <Ionicons name={icon} size={15} color={selected ? colors.accentText : colors.text} />
-              <Text style={[styles.sectionText, { color: selected ? colors.accentText : colors.text }]} numberOfLines={1}>
-                {label}
-              </Text>
-            </Pressable>
-          );
-        })}
-      </View>
-
-      {backupDue(backup.last, count) && Date.now() > backup.snoozedUntil && (
-        <View style={[styles.pickBanner, { borderColor: colors.accent, backgroundColor: colors.surface }]}>
-          <Pressable onPress={() => router.push("/settings")} accessibilityRole="button" style={styles.cardText}>
-            <Text style={[styles.pickText, { color: colors.text }]}>Back up your vault</Text>
-            <Text style={[styles.username, { color: colors.subtext }]}>
-              Last backup: {backupAge(backup.last)}. Without one, a lost phone means a lost vault.
-            </Text>
-          </Pressable>
-          <Pressable
-            onPress={() => {
-              const until = Date.now() + 7 * 86_400_000;
-              AsyncStorage.setItem("backupReminderSnoozedUntil", String(until));
-              setBackup((b) => ({ ...b, snoozedUntil: until }));
-            }}
-            accessibilityRole="button"
-            hitSlop={8}
-          >
-            <Text style={[styles.pickText, { color: colors.subtext }]}>Later</Text>
-          </Pressable>
+  const renderCode = (item: VaultEntry) => {
+    const hidden = !!item.requirePin && !revealed[item.id];
+    return (
+      <Tile tone="strong" onPress={() => openEntry(item)} label={`Open ${item.platform}`} style={styles.code}>
+        <View style={styles.rowTop}>
+          <View style={styles.flex}>
+            <T type="card" color="onStrong" numberOfLines={1}>
+              {item.platform}
+            </T>
+            <T type="caption" color="onStrong" numberOfLines={2}>
+              {hidden ? "Protected · PIN required" : item.username || item.email || item.phone || "No username"}
+              {item.totpSync && !item.noSync ? " · also in browser" : " · phone only"}
+            </T>
+          </View>
+          <Button
+            label={hidden ? "Show" : "Copy"}
+            icon={hidden ? "eye" : "copy"}
+            kind="accent"
+            onPress={() => copyCode(item)}
+          />
         </View>
-      )}
+        <TotpCode config={item.totp!} hidden={hidden} size={codeSize} color="onStrong" bar />
+      </Tile>
+    );
+  };
 
-      {pickForCode && (
-        <View style={[styles.pickBanner, { borderColor: colors.accent, backgroundColor: colors.surface }]}>
-          <Text style={[styles.pickText, { color: colors.text }]}>Tap the login this 2FA code is for</Text>
-          <Pressable onPress={() => setPickForCode(false)} accessibilityRole="button" hitSlop={8}>
-            <Text style={[styles.pickText, { color: colors.error }]}>Cancel</Text>
-          </Pressable>
+  const renderItem = ({ item, index }: { item: VaultEntry; index: number }) => {
+    if (section === "codes" && item.totp) return renderCode(item);
+    const accent = index % 2 === 1;
+    const locked = !!item.requirePin;
+    if (item.kind) {
+      return (
+        <ItemCard
+          accent={accent}
+          title={item.platform}
+          sub={locked ? `${KIND_LABELS[item.kind]} · PIN required` : itemSummary(item)}
+          icon={KIND_ICON[item.kind]}
+          locked={locked}
+          onPress={() => openEntry(item)}
+          actions={[{ label: "Copy", name: "Copy from", copied: false, onPress: () => startCopy(item) }]}
+        />
+      );
+    }
+    const details = [item.username, item.email].filter(Boolean).join(" · ") || item.phone || "No username";
+    return (
+      <ItemCard
+        accent={accent}
+        title={item.platform}
+        sub={locked ? "Protected · PIN required" : details}
+        color={platforms.find((p) => p.name === item.platform)?.color}
+        locked={locked}
+        breached={!locked && breached.has(item.password)}
+        onPress={() => openEntry(item)}
+        actions={loginActions(item)}
+      />
+    );
+  };
+
+  return (
+    <SafeAreaView edges={["top", "left", "right"]} style={[styles.container, { backgroundColor: colors.bg }]}>
+      <View style={styles.top}>
+        <View style={styles.header}>
+          <View style={styles.flex}>
+            <T type="title" accessibilityRole="header">
+              {section === "wallet" ? "Wallet" : section === "codes" ? "Codes" : "Your Vault"}
+            </T>
+            <T type="caption" color="muted">
+              {count} {count === 1 ? "item" : "items"} · on this device
+            </T>
+          </View>
+          <IconButton icon="lock" label="Lock now" onPress={lock} size={24} />
+          <IconButton icon="settings" label="Settings" onPress={() => router.push("/settings")} size={24} />
         </View>
-      )}
 
-      {section !== "codes" && !pickForCode && (
-        <View>
+        <SearchField value={query} onChangeText={setQuery} placeholder="Search vault" label="Search vault" />
+
+        {pickForCode ? (
+          <Tile tone="soft" style={styles.banner}>
+            <T type="row" color="onSoft" style={styles.flex}>
+              Tap the login this 2FA code is for
+            </T>
+            <Button label="Cancel" kind="paper" onPress={() => setPickForCode(false)} />
+          </Tile>
+        ) : section !== "codes" && hasAny ? (
           <ScrollView
             horizontal
             showsHorizontalScrollIndicator={false}
+            keyboardShouldPersistTaps="handled"
+            style={styles.chipScroll}
             contentContainerStyle={styles.chips}
           >
-            <BrutalChip
-              label="All"
-              selected={section === "login" ? !activeCategory : !kindFilter}
-              onPress={() => {
-                setCategory(null);
-                setKindFilter(null);
-              }}
-            />
-            {section === "wallet"
-              ? (["card", "address", "note"] as const).map((k) => (
-                  <BrutalChip
-                    key={k}
-                    label={k === "note" ? "Notes" : `${KIND_LABELS[k]}s`}
-                    selected={kindFilter === k}
-                    onPress={() => setKindFilter(kindFilter === k ? null : k)}
-                  />
-                ))
-              : categories.map((c) => (
-                  <BrutalChip key={c} label={c} selected={activeCategory === c} onPress={() => setCategory(c)} />
+            {section === "wallet" ? (
+              <>
+                <Chip label="All" selected={!kindFilter} onPress={() => setKindFilter(null)} />
+                {(["card", "address", "note"] as const).map((k) => (
+                  <Chip key={k} label={KIND_CHIPS[k]} selected={kindFilter === k} onPress={() => setKindFilter(kindFilter === k ? null : k)} />
                 ))}
+              </>
+            ) : (
+              <>
+                <Chip label="All" selected={!category && !platform && !only2fa && !onlyPin} onPress={clearFilters} />
+                <Chip
+                  label={platform ?? category ?? "Platform"}
+                  icon="chevron-down"
+                  selected={!!platform || !!category}
+                  onPress={() => setFilterOpen(true)}
+                />
+                <Chip label="2FA" selected={only2fa} onPress={() => setOnly2fa((v) => !v)} />
+                <Chip label="Needs PIN" selected={onlyPin} onPress={() => setOnlyPin((v) => !v)} />
+              </>
+            )}
           </ScrollView>
-        </View>
-      )}
+        ) : null}
+      </View>
 
       {error ? (
-        <Text style={[styles.message, { color: colors.error }]}>{error}</Text>
+        <T color="danger" style={styles.message}>
+          {error}
+        </T>
       ) : entries === null ? (
-        <ActivityIndicator style={styles.message} color={colors.accent} />
-      ) : visible.length === 0 ? (
-        <View style={[styles.empty, { borderColor: colors.subtext }]}>
-          <Text style={[styles.emptyTitle, { color: colors.text }]}>
-            Nothing here yet
-          </Text>
-          <Text style={[styles.emptyBody, { color: colors.subtext }]}>
-            {section === "codes"
-              ? "Tap Add, pick a login, then scan the QR code the site shows when you turn on two-factor login."
-              : section === "wallet"
-                ? `Tap Add to save a ${kindFilter ? KIND_LABELS[kindFilter].toLowerCase() : "card, address or note"}.`
-                : "Add a login to see it in this list."}
-          </Text>
-        </View>
+        <ActivityIndicator style={styles.message} color={colors.text} />
       ) : (
         <FlatList
+          key={section} // each tab starts at its top
           data={visible}
           keyExtractor={(entry) => entry.id}
-          contentContainerStyle={styles.list}
+          contentContainerStyle={[styles.list, { paddingBottom: BOTTOM_BAR_SPACE + insets.bottom }]}
           showsVerticalScrollIndicator={false}
           keyboardShouldPersistTaps="handled"
-          renderItem={({ item }) => {
-            if (section === "codes" && item.totp) {
-              const hidden = !!item.requirePin && !revealed[item.id];
-              return (
-                <NeoBrutalCard onPress={() => openEntry(item)}>
-                  <View style={styles.cardInner}>
-                    <Monogram name={item.platform} color={platforms.find((p) => p.name === item.platform)?.color} />
-                    <View style={styles.cardText}>
-                      <Text style={[styles.platform, { color: colors.text }]} numberOfLines={1}>
-                        {item.platform}
-                      </Text>
-                      <Text style={[styles.username, { color: colors.subtext }]} numberOfLines={1}>
-                        {hidden ? "Protected · PIN required" : item.username || item.email || item.phone || "No username"}
-                        {item.totpSync && !item.noSync ? " · also in browser" : " · phone only"}
-                      </Text>
-                      <TotpCode config={item.totp} hidden={hidden} />
-                    </View>
-                    <BrutalIconButton
-                      icon={hidden ? "eye-outline" : "copy-outline"}
-                      label={hidden ? "Show 2FA code" : "Copy 2FA code"}
-                      onPress={() => copyCode(item)}
-                    />
-                  </View>
-                </NeoBrutalCard>
-              );
-            }
-            if (item.kind) {
-              const locked = !!item.requirePin;
-              return (
-                <NeoBrutalCard onPress={() => openEntry(item)}>
-                  <View style={styles.cardInner}>
-                    <View style={[styles.kindBadge, { borderColor: colors.border, backgroundColor: colors.surface }]}>
-                      <Ionicons name={KIND_ICON[item.kind]} size={22} color={colors.text} />
-                    </View>
-                    <View style={styles.cardText}>
-                      <View style={styles.titleRow}>
-                        <Text style={[styles.platform, { color: colors.text }]} numberOfLines={1}>
-                          {item.platform}
-                        </Text>
-                        {locked && (
-                          <Ionicons name="lock-closed" size={15} color={colors.subtext} accessibilityLabel="Protected. PIN required." />
-                        )}
-                      </View>
-                      <Text style={[styles.username, { color: colors.subtext }]} numberOfLines={1}>
-                        {locked ? `${KIND_LABELS[item.kind]} · PIN required` : itemSummary(item)}
-                      </Text>
-                    </View>
-                    <BrutalIconButton icon="copy-outline" label={`Copy from ${item.platform}`} onPress={() => startCopy(item)} />
-                  </View>
-                </NeoBrutalCard>
-              );
-            }
-            const platformColor = platforms.find(
-              (p) => p.name === item.platform,
-            )?.color;
-            const isRevealed = !!revealed[item.id];
-            const isProtected = !!item.requirePin;
-            const isBreached = !isProtected && breached.has(item.password);
-            return (
-              <NeoBrutalCard onPress={() => openEntry(item)}>
-                <View style={styles.cardInner}>
-                  <Monogram
-                    name={item.platform}
-                    color={platformColor}
-                    borderColor={isBreached ? colors.error : undefined}
-                  />
-                  <View style={styles.cardText}>
-                    <View style={styles.titleRow}>
-                      <Text
-                        style={[styles.platform, { color: colors.text }]}
-                        numberOfLines={1}
-                      >
-                        {item.platform}
-                      </Text>
-                      {isProtected && (
-                        <Ionicons
-                          name="lock-closed"
-                          size={15}
-                          color={colors.subtext}
-                          accessibilityLabel="Protected. PIN required."
-                        />
-                      )}
-                      {isBreached && (
-                        <Ionicons
-                          name="warning"
-                          size={17}
-                          color={colors.error}
-                          accessibilityLabel="Password found in a data breach. Open to see details."
-                        />
-                      )}
-                    </View>
-                    <Text
-                      style={[styles.username, { color: colors.subtext }]}
-                      numberOfLines={1}
-                      ellipsizeMode="tail"
-                    >
-                      {isProtected && !isRevealed
-                        ? "Protected · PIN required"
-                        : item.username || item.email || item.phone || "No username"}
-                    </Text>
-                    {(!isProtected || isRevealed) && (
-                      <Text
-                        style={[styles.password, { color: colors.text }]}
-                        numberOfLines={1}
-                      >
-                        {isRevealed ? item.password : "••••••••••"}
-                      </Text>
-                    )}
-                  </View>
-                  <BrutalIconButton
-                    icon={isRevealed ? "eye-off-outline" : "eye-outline"}
-                    label={isRevealed ? "Hide password" : "Show password"}
-                    onPress={() => toggleReveal(item)}
-                  />
-                  <BrutalIconButton
-                    icon="copy-outline"
-                    label="Copy details or password"
-                    onPress={() => startCopy(item)}
+          initialNumToRender={8}
+          windowSize={9}
+          ListHeaderComponent={
+            backupDue(backup.last, count) && Date.now() > backup.snoozedUntil && !pickForCode ? (
+              <Tile tone="soft" style={styles.backup}>
+                <T type="card" color="onSoft">
+                  Back up your vault
+                </T>
+                <T type="caption" color="onSoft">
+                  Last backup: {backupAge(backup.last)}. Without one, a lost phone means a lost vault.
+                </T>
+                <View style={styles.backupButtons}>
+                  <Button label="Back up" kind="strong" style={styles.flex} onPress={() => router.push("/settings")} />
+                  <Button
+                    label="Later"
+                    kind="paper"
+                    onPress={() => {
+                      const until = Date.now() + 7 * 86_400_000;
+                      AsyncStorage.setItem("backupReminderSnoozedUntil", String(until));
+                      setBackup((b) => ({ ...b, snoozedUntil: until }));
+                    }}
                   />
                 </View>
-              </NeoBrutalCard>
-            );
-          }}
+              </Tile>
+            ) : null
+          }
+          ListEmptyComponent={empty}
+          renderItem={renderItem}
         />
       )}
 
-      <View style={styles.fab}>
-        <NeoBrutalCard
-          radius={16}
-          offset={4}
-          backgroundColor={colors.accent}
-          accessibilityLabel={
-            section === "codes" ? "Add a 2FA code to a login" : section === "wallet" ? "Add a card, address or note" : "Add a login"
-          }
-          onPress={add}
-          style={styles.fabInner}
-        >
-          <Ionicons name="add" size={22} color={colors.accentText} />
-          <Text style={[styles.fabText, { color: colors.accentText }]}>Add</Text>
-        </NeoBrutalCard>
-      </View>
+      <BottomBar
+        tabs={SECTIONS}
+        selected={section}
+        onSelect={(key) => {
+          setSection(key);
+          setPickForCode(false);
+        }}
+        addLabel={section === "codes" ? "Add a 2FA code to a login" : section === "wallet" ? "Add a card, address or note" : "Add a login"}
+        onAdd={add}
+      />
 
       {snackbar}
       {pinDialog}
+      <FilterSheet
+        visible={filterOpen}
+        onClose={() => setFilterOpen(false)}
+        categories={categories}
+        platforms={used}
+        value={{ category, platform }}
+        onChange={setFilter}
+      />
       <AppDialog
         visible={copyEntry !== null}
         title="Copy to clipboard"
         message={copyEntry?.platform}
-        options={copyOptions}
+        options={copyEntry ? itemCopyOptions(copyEntry) : []}
         onDismiss={() => setCopyEntry(null)}
       />
       <AppDialog
@@ -610,150 +528,18 @@ export default function VaultScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    paddingHorizontal: 16,
-    paddingTop: 16,
-    gap: 14,
-  },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  headerText: {
-    flexShrink: 1,
-    gap: 2,
-  },
-  headerActions: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-  },
-  title: {
-    fontSize: 26,
-    fontWeight: "900",
-  },
-  subtitle: {
-    fontSize: 13,
-    fontWeight: "600",
-  },
-  searchIcon: {
-    marginRight: 10,
-  },
-  chips: {
-    gap: 8,
-    paddingRight: 16,
-  },
-  sections: {
-    flexDirection: "row",
-    gap: 8,
-  },
-  sectionTab: {
-    flex: 1,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 5,
-    paddingVertical: 9,
-    borderWidth: BORDER_WIDTH,
-    borderRadius: 10,
-  },
-  sectionText: {
-    fontSize: 13,
-    fontWeight: "800",
-    flexShrink: 1,
-  },
-  pickBanner: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-    padding: 12,
-    borderWidth: BORDER_WIDTH,
-    borderRadius: RADIUS,
-  },
-  pickText: {
-    fontSize: 14,
-    fontWeight: "800",
-  },
-  message: {
-    marginTop: 24,
-    textAlign: "center",
-    fontWeight: "700",
-  },
-  empty: {
-    borderWidth: BORDER_WIDTH,
-    borderStyle: "dashed",
-    borderRadius: RADIUS,
-    padding: 28,
-    alignItems: "center",
-    gap: 4,
-  },
-  emptyTitle: {
-    fontSize: 17,
-    fontWeight: "800",
-  },
-  emptyBody: {
-    fontSize: 14,
-    fontWeight: "600",
-    textAlign: "center",
-  },
-  // Bottom padding keeps the FAB from covering the last card.
-  list: {
-    gap: 14,
-    paddingBottom: 110,
-  },
-  cardInner: {
-    flexDirection: "row",
-    alignItems: "center",
-    padding: 14,
-    gap: 12,
-  },
-  cardText: {
-    flex: 1,
-    gap: 2,
-  },
-  kindBadge: {
-    width: 44,
-    height: 44,
-    borderRadius: 12,
-    borderWidth: BORDER_WIDTH,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  titleRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-  },
-  platform: {
-    fontSize: 16,
-    fontWeight: "800",
-    flexShrink: 1,
-  },
-  username: {
-    fontSize: 13,
-    fontWeight: "600",
-  },
-  password: {
-    fontSize: 13,
-    fontWeight: "700",
-    letterSpacing: 1,
-  },
-  fab: {
-    position: "absolute",
-    right: 16,
-    bottom: 24,
-  },
-  fabInner: {
-    height: 54,
-    paddingHorizontal: 22,
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 6,
-  },
-  fabText: {
-    fontSize: 16,
-    fontWeight: "800",
-  },
+  container: { flex: 1 },
+  flex: { flex: 1 },
+  top: { paddingHorizontal: PAGE, paddingTop: 12, paddingBottom: GAP, gap: GAP },
+  header: { flexDirection: "row", alignItems: "center", marginRight: -12 },
+  // Lets the chips scroll past the page margin.
+  chipScroll: { marginHorizontal: -PAGE },
+  chips: { gap: 6, paddingHorizontal: PAGE },
+  banner: { flexDirection: "row", alignItems: "center", gap: 12 },
+  backup: { gap: 6 },
+  backupButtons: { flexDirection: "row", gap: 8, marginTop: 6 },
+  list: { paddingHorizontal: PAGE, gap: 8 },
+  code: { gap: 12 },
+  rowTop: { flexDirection: "row", alignItems: "center", gap: 12 },
+  message: { margin: 32, textAlign: "center" },
 });

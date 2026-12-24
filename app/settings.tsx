@@ -1,12 +1,7 @@
 import { AppDialog, AppDialogOption } from "@/components/AppDialog";
-import {
-  BrutalIconButton,
-  SectionLabel,
-  ToggleSwitch,
-} from "@/components/Brutal";
-import { NeoBrutalCard } from "@/components/NeoBrutalCard";
+import { Button, Press, Row, RowTile, ScreenHeader, SectionTitle, T, Tile, toneRoles, type Tone } from "@/components/Bento";
 import { PinPromptDialog } from "@/components/PinPromptDialog";
-import { BORDER_WIDTH, THEME_OPTIONS } from "@/constants/theme";
+import { DEFAULT_DARK, DEFAULT_LIGHT, GAP, PAGE, RADIUS, themeById, THEMES, type ThemeMode } from "@/constants/theme";
 import { useSecurity } from "@/context/SecurityContext";
 import { useAuth } from "@/context/AuthContext";
 import { useTheme } from "@/context/ThemeContext";
@@ -46,21 +41,17 @@ import {
   openAutofillSettings,
   syncAvailable,
 } from "@/modules/vaultly-autofill";
-import { Ionicons } from "@expo/vector-icons";
 import { Redirect, useRouter } from "expo-router";
 import * as LocalAuthentication from "expo-local-authentication";
 import * as Updates from "expo-updates";
 import { useEffect, useState } from "react";
-import {
-  ActivityIndicator,
-  AppState,
-  Platform,
-  ScrollView,
-  StyleSheet,
-  Text,
-  View,
-} from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import { ActivityIndicator, AppState, Platform, ScrollView, StyleSheet, useWindowDimensions, View } from "react-native";
+import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
+
+const THEME_CHOICES: { mode: ThemeMode; name: string; halves: [string, string] }[] = [
+  { mode: "system", name: "System default", halves: [themeById(DEFAULT_LIGHT).colors.bg, themeById(DEFAULT_DARK).colors.bg] },
+  ...THEMES.map((t) => ({ mode: t.id, name: t.name, halves: [t.colors.bg, t.colors.accent] as [string, string] })),
+];
 
 export default function SettingsScreen() {
   const { vaultKey, verifyCurrentPin } = useAuth();
@@ -79,6 +70,8 @@ export default function SettingsScreen() {
   const { mode, setMode } = useTheme();
   const router = useRouter();
   const colors = useThemeColors();
+  const insets = useSafeAreaInsets();
+  const { width, fontScale } = useWindowDimensions();
 
   const [dialog, setDialog] = useState<{
     title: string;
@@ -561,231 +554,165 @@ export default function SettingsScreen() {
       })),
     });
 
-  const row = (
-    icon: React.ComponentProps<typeof Ionicons>["name"],
-    label: string,
-    onPress: (() => void) | undefined,
-    right?: React.ReactNode,
-    sub?: string,
-  ) => (
-    <NeoBrutalCard onPress={onPress}>
-      <View style={styles.actionRow}>
-        <Ionicons name={icon} size={20} color={colors.text} />
-        <View style={styles.rowText}>
-          <Text style={[styles.actionLabel, { color: colors.text }]}>
-            {label}
-          </Text>
-          {!!sub && (
-            <Text style={[styles.rowSub, { color: colors.subtext }]}>{sub}</Text>
-          )}
+  // Half-width tiles stack when there isn't room for their text.
+  const half = width / fontScale < 330 ? styles.full : styles.half;
+  const valueTile = (tone: Tone, title: string, value: string, sub: string, onPress: () => void) => {
+    const fg = toneRoles(tone).fg;
+    return (
+      <Tile tone={tone} onPress={onPress} label={`${title}, ${value}. ${sub}`} style={[styles.valueTile, half]}>
+        <T type="row" color={fg}>
+          {title}
+        </T>
+        <View>
+          <T type="value" color={fg} numberOfLines={1} adjustsFontSizeToFit>
+            {value}
+          </T>
+          <T type="caption" color={fg}>
+            {sub}
+          </T>
         </View>
-        {right}
-      </View>
-    </NeoBrutalCard>
-  );
+      </Tile>
+    );
+  };
+  const backedUp = lastBackup !== null;
+  const backupTone = toneRoles(backedUp ? "surface" : "accent");
 
   return (
-    <SafeAreaView
-      style={[styles.container, { backgroundColor: colors.background }]}
-    >
-      <View style={styles.header}>
-        <BrutalIconButton
-          icon="chevron-back"
-          label="Back"
-          onPress={() => router.back()}
-        />
-        <Text style={[styles.title, { color: colors.text }]}>Settings</Text>
-      </View>
+    <SafeAreaView edges={["top", "left", "right"]} style={[styles.container, { backgroundColor: colors.bg }]}>
+      <ScreenHeader title="Settings" onBack={() => router.back()} />
 
-      <ScrollView
-        contentContainerStyle={styles.content}
-        showsVerticalScrollIndicator={false}
-      >
-        <SectionLabel>Appearance</SectionLabel>
-        <View style={styles.themeGrid}>
-          {THEME_OPTIONS.map((option) => {
-            const isActive = mode === option.mode;
-            return (
-              <View key={option.mode} style={styles.themeCell}>
-                <NeoBrutalCard
-                  onPress={() => setMode(option.mode)}
-                  backgroundColor={isActive ? colors.highlight : colors.surface}
-                  accessibilityLabel={option.label}
+      <ScrollView contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 24 }]} showsVerticalScrollIndicator={false}>
+        <Tile tone={backedUp ? "surface" : "accent"} style={styles.backup}>
+          <View style={styles.backupText}>
+            <T type="card" color={backupTone.fg} style={styles.backupTitle}>
+              Back up vault
+            </T>
+            <T type="caption" color={backupTone.sub}>
+              Last backup: {backupAge(lastBackup)} · locked with your backup code
+            </T>
+          </View>
+          <Button label="Back up" kind="strong" onPress={handleBackup} />
+        </Tile>
+
+        <SectionTitle>Appearance</SectionTitle>
+        <Tile style={styles.themes}>
+          <View style={styles.themeTop}>
+            <T type="row">Theme</T>
+            <T color="muted">{THEME_CHOICES.find((t) => t.mode === mode)!.name}</T>
+          </View>
+          <View style={styles.swatches}>
+            {THEME_CHOICES.map((t) => {
+              const selected = t.mode === mode;
+              return (
+                <Press
+                  key={t.mode}
+                  onPress={() => setMode(t.mode)}
+                  accessibilityLabel={`Theme ${t.name}${selected ? ", selected" : ""}`}
+                  accessibilityState={{ selected }}
+                  style={styles.swatchCell}
                 >
-                  <View style={styles.themeTile}>
+                  <View style={[styles.ring, { borderColor: selected ? colors.text : "transparent" }]}>
                     <View
-                      style={[styles.swatch, { borderColor: colors.border }]}
-                    >
-                      <View
-                        style={[
-                          styles.swatchHalf,
-                          { backgroundColor: option.preview[0] },
-                        ]}
-                      />
-                      <View
-                        style={[
-                          styles.swatchHalf,
-                          { backgroundColor: option.preview[1] },
-                        ]}
-                      />
-                    </View>
-                    <Text
                       style={[
-                        styles.themeLabel,
-                        { color: isActive ? colors.highlightText : colors.text },
+                        styles.swatch,
+                        { borderWidth: selected ? 0 : 1, borderColor: colors.toggleOff },
                       ]}
                     >
-                      {option.label}
-                    </Text>
+                      <View style={[styles.flex, { backgroundColor: t.halves[0] }]} />
+                      <View style={[styles.flex, { backgroundColor: t.halves[1] }]} />
+                    </View>
                   </View>
-                  {isActive && (
-                    <View
-                      style={[
-                        styles.check,
-                        { backgroundColor: colors.text, borderColor: colors.border },
-                      ]}
-                    >
-                      <Ionicons name="checkmark" size={12} color={colors.background} />
-                    </View>
-                  )}
-                </NeoBrutalCard>
-              </View>
-            );
-          })}
-        </View>
+                </Press>
+              );
+            })}
+          </View>
+        </Tile>
 
-        <SectionLabel>Security</SectionLabel>
-        <View style={styles.actionList}>
-          {row("key-outline", "Change PIN", () => router.push("/change-pin"))}
-          {row(
-            "finger-print",
-            "Biometric unlock",
-            toggleBiometric,
-            <ToggleSwitch
-              value={biometricOn}
-              onValueChange={toggleBiometric}
-              label="Biometric unlock"
-            />,
-          )}
-          {row(
-            "keypad-outline",
-            "Require PIN every",
-            choosePinEvery,
-            <Text style={[styles.value, { color: colors.subtext }]}>
-              {pinEveryHours} h
-            </Text>,
-            "Then biometric unlock needs the PIN once",
-          )}
-          {row(
-            "time-outline",
+        <SectionTitle>Security</SectionTitle>
+        <View style={styles.pair}>
+          {valueTile(
+            "strong",
             "Auto-lock",
-            chooseAutoLock,
-            <Text style={[styles.value, { color: colors.subtext }]}>
-              {autoLockNow.label}
-            </Text>,
+            autoLockNow.label,
             autoLockNow.keepHours === Infinity
               ? "Only when you press Lock now"
               : autoLockNow.keepHours
                 ? "Lock this long after unlocking"
                 : "Lock after leaving the app",
+            chooseAutoLock,
           )}
-          {row(
-            "shield-outline",
-            "Hide in app switcher",
-            () => setHideInSwitcher(!hideInSwitcher),
-            <ToggleSwitch
-              value={hideInSwitcher}
-              onValueChange={setHideInSwitcher}
-              label="Hide in app switcher"
-            />,
-          )}
-          {autofillAvailable &&
-            row(
-              "key-outline",
-              "Autofill",
-              openAutofillSettings,
-              <Text style={[styles.value, { color: autofillOn ? colors.success : colors.subtext }]}>
-                {autofillOn ? "On" : "Set up"}
-              </Text>,
-              "Fill logins in Chrome and other apps",
-            )}
-          {syncAvailable &&
-            row(
-              "sync-outline",
-              "Browser sync",
-              () => router.push("/browser-sync"),
-              <Ionicons name="chevron-forward" size={18} color={colors.subtext} />,
-              "Keep logins in step with Chrome or Brave on the same Wi-Fi",
-            )}
-          {autofillAvailable &&
-            row(
-              "create-outline",
-              "Review before saving",
-              () => setReviewBeforeSaving(!reviewBeforeSaving),
-              <ToggleSwitch
-                value={reviewBeforeSaving}
-                onValueChange={setReviewBeforeSaving}
-                label="Review before saving"
-              />,
-              "Off: saves right after you unlock. On: shows the form first",
-            )}
-          {row(
-            "alert-circle-outline",
-            "Breach alerts",
-            toggleBreachAlerts,
-            <ToggleSwitch
-              value={breachAlerts}
-              onValueChange={toggleBreachAlerts}
-              label="Breach alerts"
-            />,
-            "Warn about passwords found in breaches",
-          )}
+          {valueTile("soft", "Require PIN every", `${pinEveryHours} h`, "Then biometric unlock needs the PIN once", choosePinEvery)}
         </View>
-
-        <SectionLabel>Data</SectionLabel>
-        <View style={styles.actionList}>
-          {row("list-outline", "Manage platforms", () =>
-            router.push("/manage-platforms"),
+        <RowTile>
+          <Row icon="key-round" title="Change PIN" onPress={() => router.push("/change-pin")} chevron />
+          <Row icon="fingerprint" title="Biometric unlock" toggle={biometricOn} onPress={toggleBiometric} />
+          <Row icon="eye-off" title="Hide in app switcher" toggle={hideInSwitcher} onPress={() => setHideInSwitcher(!hideInSwitcher)} />
+          {autofillAvailable && (
+            <Row
+              icon="text-cursor-input"
+              title="Autofill"
+              sub="Fill logins in Chrome and other apps"
+              label={`Autofill, ${autofillOn ? "On" : "Set up"}`}
+              right={
+                <T type="label" color={autofillOn ? "text" : "muted"}>
+                  {autofillOn ? "On" : "Set up"}
+                </T>
+              }
+              onPress={openAutofillSettings}
+              chevron
+            />
           )}
-          {row(
-            "cloud-upload-outline",
-            "Back up vault",
-            handleBackup,
-            undefined,
-            `Last backup: ${backupAge(lastBackup)} · locked with your backup code`,
+          {syncAvailable && (
+            <Row
+              icon="refresh-cw"
+              title="Browser sync"
+              sub="Keep logins in step with Chrome or Brave on the same Wi-Fi"
+              onPress={() => router.push("/browser-sync")}
+              chevron
+            />
           )}
-          {row("key-outline", "Backup code", handleBackupCode, undefined, "See it again, or use the one from your browser")}
-          {row("download-outline", "Restore or import", handleImport, undefined, "From a backup, an older export or a plain file")}
-          {row("copy-outline", "Remove duplicates", handleRemoveDuplicates)}
-          {row("document-text-outline", "Export plain file", handleExport, undefined, "Readable by anyone. Not a safe backup")}
-          {row("shield-checkmark-outline", "Password health", () => router.push("/health"))}
-          {row(
-            "refresh",
-            isCheckingUpdate ? "Checking..." : "Check for updates",
-            isCheckingUpdate ? undefined : handleCheckForUpdates,
-            isCheckingUpdate ? (
-              <ActivityIndicator size="small" color={colors.text} />
-            ) : undefined,
+          {autofillAvailable && (
+            <Row
+              icon="pencil"
+              title="Review before saving"
+              sub="Off: saves right after you unlock. On: shows the form first"
+              toggle={reviewBeforeSaving}
+              onPress={() => setReviewBeforeSaving(!reviewBeforeSaving)}
+            />
           )}
-        </View>
+          <Row
+            icon="shield"
+            title="Breach alerts"
+            sub="Warn about passwords found in breaches"
+            toggle={breachAlerts}
+            onPress={toggleBreachAlerts}
+          />
+        </RowTile>
 
-        <View style={styles.erase}>
-          <NeoBrutalCard
-            onPress={handleDeleteAllData}
-            borderColor={colors.error}
-          >
-            <View style={styles.actionRow}>
-              <Ionicons name="trash-outline" size={20} color={colors.error} />
-              <Text style={[styles.actionLabel, { color: colors.error }]}>
-                Erase vault
-              </Text>
-            </View>
-          </NeoBrutalCard>
-        </View>
+        <SectionTitle>Data</SectionTitle>
+        <RowTile>
+          <Row icon="list" title="Manage platforms" onPress={() => router.push("/manage-platforms")} chevron />
+          <Row icon="key-round" title="Backup code" sub="See it again, or use the one from your browser" onPress={handleBackupCode} chevron />
+          <Row icon="download" title="Restore or import" sub="From a backup, an older export or a plain file" onPress={handleImport} chevron />
+          <Row icon="copy-minus" title="Remove duplicates" onPress={handleRemoveDuplicates} chevron />
+          <Row icon="file-text" title="Export plain file" sub="Readable by anyone. Not a safe backup" onPress={handleExport} chevron />
+          <Row icon="shield-check" title="Password health" onPress={() => router.push("/health")} chevron />
+          <Row
+            icon="rotate-cw"
+            title={isCheckingUpdate ? "Checking..." : "Check for updates"}
+            onPress={isCheckingUpdate ? undefined : handleCheckForUpdates}
+            right={isCheckingUpdate ? <ActivityIndicator size="small" color={colors.text} /> : undefined}
+            chevron={!isCheckingUpdate}
+          />
+        </RowTile>
 
-        <Text style={[styles.footer, { color: colors.subtext }]}>
+        <RowTile>
+          <Row icon="trash-2" title="Erase vault" color="danger" onPress={handleDeleteAllData} chevron />
+        </RowTile>
+
+        <T type="caption" color="muted" style={styles.footer}>
           Everything stays on this device
-        </Text>
+        </T>
       </ScrollView>
 
       {pinDialog}
@@ -811,13 +738,13 @@ export default function SettingsScreen() {
           shownCode?.isNew
             ? [
                 { label: "I've written it down", onPress: keepNewCode },
-                { label: "Cancel", variant: "surface", onPress: () => setShownCode(null) },
+                { label: "Cancel", kind: "chip", onPress: () => setShownCode(null) },
               ]
             : [
                 { label: "Done", onPress: () => setShownCode(null) },
                 {
                   label: "Use a code I already have",
-                  variant: "surface",
+                  kind: "chip",
                   onPress: () => {
                     setShownCode(null);
                     setCodeError("");
@@ -826,7 +753,7 @@ export default function SettingsScreen() {
                 },
                 {
                   label: "Make a new code",
-                  variant: "surface",
+                  kind: "chip",
                   onPress: () => {
                     setShownCode(null);
                     confirmReplaceCode();
@@ -875,96 +802,22 @@ export default function SettingsScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-  },
-  header: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 14,
-    paddingHorizontal: 16,
-    paddingTop: 16,
-    paddingBottom: 8,
-  },
-  title: {
-    fontSize: 26,
-    fontWeight: "900",
-  },
-  content: {
-    padding: 16,
-    gap: 10,
-  },
-  themeGrid: {
-    flexDirection: "row",
-    flexWrap: "wrap",
-    gap: 10,
-  },
-  themeCell: {
-    width: "48%",
-    flexGrow: 1,
-  },
-  themeTile: {
-    padding: 12,
-    gap: 10,
-  },
-  swatch: {
-    flexDirection: "row",
-    height: 26,
-    borderWidth: BORDER_WIDTH,
-    borderRadius: 8,
-    overflow: "hidden",
-  },
-  swatchHalf: {
-    flex: 1,
-  },
-  themeLabel: {
-    fontSize: 14,
-    fontWeight: "800",
-  },
-  check: {
-    position: "absolute",
-    top: 8,
-    right: 8,
-    width: 20,
-    height: 20,
-    borderRadius: 10,
-    borderWidth: BORDER_WIDTH,
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  actionList: {
-    gap: 10,
-  },
-  actionRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 12,
-    paddingHorizontal: 16,
-    paddingVertical: 14,
-    minHeight: 52,
-  },
-  rowText: {
-    flex: 1,
-  },
-  actionLabel: {
-    fontSize: 15,
-    fontWeight: "800",
-  },
-  rowSub: {
-    fontSize: 12,
-    fontWeight: "600",
-  },
-  value: {
-    fontSize: 13,
-    fontWeight: "800",
-  },
-  erase: {
-    marginTop: 18,
-  },
-  footer: {
-    fontSize: 12,
-    fontWeight: "600",
-    textAlign: "center",
-    marginTop: 16,
-  },
+  container: { flex: 1 },
+  flex: { flex: 1 },
+  content: { paddingHorizontal: PAGE, paddingTop: 4, gap: GAP },
+  backup: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", gap: 12, paddingVertical: 18 },
+  backupText: { flexGrow: 1, flexShrink: 1, flexBasis: 170, gap: 4 },
+  backupTitle: { fontSize: 24, lineHeight: 30 },
+  themes: { gap: 12 },
+  themeTop: { flexDirection: "row", flexWrap: "wrap", justifyContent: "space-between", alignItems: "center", gap: 8 },
+  swatches: { flexDirection: "row", flexWrap: "wrap", marginHorizontal: -6 },
+  swatchCell: { width: `${100 / 7}%`, height: 52, alignItems: "center", justifyContent: "center" },
+  // 3 of ring and 3 of gap around the 40 swatch; a narrow phone clips neither.
+  ring: { width: 52, height: 52, borderRadius: RADIUS.swatch + 6, borderWidth: 3, padding: 3, transform: [{ scale: 0.88 }] },
+  swatch: { flex: 1, flexDirection: "row", borderRadius: RADIUS.swatch, overflow: "hidden" },
+  pair: { flexDirection: "row", flexWrap: "wrap", gap: GAP },
+  half: { flexGrow: 1, flexBasis: "45%" },
+  full: { width: "100%" },
+  valueTile: { justifyContent: "space-between", gap: 14, minHeight: 150 },
+  footer: { textAlign: "center", marginTop: 6 },
 });

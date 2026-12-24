@@ -1,8 +1,7 @@
 import { AppDialog, AppDialogOption } from "@/components/AppDialog";
-import { BrutalIconButton, BrutalTextField, ToggleSwitch, useSnackbar } from "@/components/Brutal";
+import { Button, Field, IconButton, Row, RowTile, ScreenHeader, T, useSnackbar } from "@/components/Bento";
 import { KeyboardScroll } from "@/components/KeyboardScroll";
-import { NeoBrutalButton } from "@/components/NeoBrutalButton";
-import { BORDER_WIDTH, RADIUS } from "@/constants/theme";
+import { GAP, PAGE } from "@/constants/theme";
 import { useAuth } from "@/context/AuthContext";
 import { useThemeColors } from "@/hooks/use-theme-colors";
 import { copySecret } from "@/utils/clipboard";
@@ -18,7 +17,6 @@ import {
   type ItemKind,
 } from "@/utils/vault-items";
 import { loadEncryptedVault, saveEncryptedVault, VaultEntry } from "@/utils/vault-storage";
-import { Ionicons } from "@expo/vector-icons";
 import * as Crypto from "expo-crypto";
 import { Redirect, useLocalSearchParams, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
@@ -26,9 +24,7 @@ import {
   ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
-  Pressable,
   StyleSheet,
-  Text,
   TextInputProps,
   View,
 } from "react-native";
@@ -99,19 +95,17 @@ export default function ItemScreen() {
   }, [id, isNew, vaultKey]);
 
   if (!vaultKey) return <Redirect href="/" />;
-  const text = { color: colors.text };
-  const sub = { color: colors.subtext };
 
   if (notFound || !kind) {
     return (
-      <SafeAreaView style={[styles.container, styles.centered, { backgroundColor: colors.background }]}>
+      <SafeAreaView style={[styles.container, styles.centered, { backgroundColor: colors.bg }]}>
         {notFound ? (
           <>
-            <Text style={[styles.label, text]}>Item not found</Text>
-            <NeoBrutalButton label="Back" onPress={() => router.back()} />
+            <T type="title">Item not found</T>
+            <Button label="Back" onPress={() => router.back()} />
           </>
         ) : (
-          <ActivityIndicator color={colors.accent} />
+          <ActivityIndicator color={colors.text} />
         )}
       </SafeAreaView>
     );
@@ -207,94 +201,89 @@ export default function ItemScreen() {
     showSnackbar(`${label} copied · clears in 30 s`);
   };
 
-  const field = (label: string, input: React.ReactNode, hint = "") => (
-    <View>
-      <View style={styles.labelRow}>
-        <Text style={[styles.label, text]}>{label}</Text>
-        {!!hint && <Text style={[styles.hint, sub]}>{hint}</Text>}
-      </View>
-      {input}
-    </View>
-  );
-
-  const iconButton = (icon: React.ComponentProps<typeof Ionicons>["name"], label: string, onPress: () => void) => (
-    <Pressable onPress={onPress} accessibilityRole="button" accessibilityLabel={label} hitSlop={8} style={styles.fieldIcon}>
-      <Ionicons name={icon} size={20} color={colors.text} />
-    </Pressable>
-  );
-  const eye = iconButton(showSecrets ? "eye-off-outline" : "eye-outline", showSecrets ? "Hide" : "Show", () =>
-    setShowSecrets(!showSecrets),
+  const eye = (
+    <IconButton
+      icon={showSecrets ? "eye-off" : "eye"}
+      label={showSecrets ? "Hide" : "Show"}
+      onPress={() => setShowSecrets(!showSecrets)}
+    />
   );
 
   return (
-    <SafeAreaView style={[styles.container, { backgroundColor: colors.background }]}>
-      <KeyboardAvoidingView style={styles.inner} behavior={Platform.OS === "ios" ? "padding" : undefined}>
-        <View style={styles.header}>
-          <BrutalIconButton icon="chevron-back" label="Back" onPress={() => router.back()} />
-          <Text style={[styles.title, text]}>
-            {isNew ? `Add ${KIND_LABELS[kind].toLowerCase()}` : KIND_LABELS[kind]}
-          </Text>
-        </View>
+    <SafeAreaView style={[styles.container, { backgroundColor: colors.bg }]}>
+      <KeyboardAvoidingView style={styles.container} behavior={Platform.OS === "ios" ? "padding" : undefined}>
+        <ScreenHeader title={isNew ? `Add ${KIND_LABELS[kind].toLowerCase()}` : KIND_LABELS[kind]} onBack={() => router.back()} />
 
-        <KeyboardScroll style={styles.scroll} contentContainerStyle={styles.form} showsVerticalScrollIndicator={false}>
-          {field(
-            kind === "note" ? "Title" : "Name",
-            <BrutalTextField
-              value={title}
-              onChangeText={setTitle}
-              placeholder={kind === "card" ? "e.g. Salary card" : kind === "address" ? "e.g. Home" : "e.g. Wi-Fi password"}
-            />,
-            kind === "note" ? "" : "Optional",
-          )}
+        <KeyboardScroll style={styles.container} contentContainerStyle={styles.form} showsVerticalScrollIndicator={false}>
+          <Field
+            label={kind === "note" ? "Title" : "Name"}
+            hint={kind === "note" ? undefined : "Optional"}
+            value={title}
+            onChangeText={setTitle}
+            placeholder={kind === "card" ? "e.g. Salary card" : kind === "address" ? "e.g. Home" : "e.g. Wi-Fi password"}
+          />
 
           {kind === "card" && (
             <>
-              {field(
-                "Card number",
-                <BrutalTextField
-                  value={showSecrets ? number : number ? `•••• ${number.replace(/\D/g, "").slice(-4)}` : ""}
-                  editable={showSecrets}
-                  onChangeText={(v) => setNumber(formatCardNumber(v))}
-                  placeholder="1234 5678 9012 3456"
-                  keyboardType="number-pad"
-                  autoComplete="cc-number"
-                  right={
-                    <View style={styles.fieldIcons}>
-                      {eye}
-                      {!isNew && iconButton("copy-outline", "Copy card number", () => copy("Card number", number.replace(/\D/g, "")))}
-                    </View>
-                  }
-                />,
-                number ? cardBrand(number) : "",
-              )}
-              {field(
-                "Name on card",
-                <BrutalTextField value={holder} onChangeText={setHolder} placeholder="As printed" autoCapitalize="characters" autoComplete="cc-name" />,
-                "Optional",
-              )}
+              <Field
+                label="Card number"
+                hint={number ? cardBrand(number) : undefined}
+                value={showSecrets ? number : number ? `•••• ${number.replace(/\D/g, "").slice(-4)}` : ""}
+                editable={showSecrets}
+                onChangeText={(v) => setNumber(formatCardNumber(v))}
+                placeholder="1234 5678 9012 3456"
+                keyboardType="number-pad"
+                autoComplete="cc-number"
+                right={
+                  <View style={styles.icons}>
+                    {eye}
+                    {!isNew && (
+                      <IconButton icon="copy" label="Copy card number" onPress={() => copy("Card number", number.replace(/\D/g, ""))} />
+                    )}
+                  </View>
+                }
+              />
+              <Field
+                label="Name on card"
+                hint="Optional"
+                value={holder}
+                onChangeText={setHolder}
+                placeholder="As printed"
+                autoCapitalize="characters"
+                autoComplete="cc-name"
+              />
               <View style={styles.row}>
-                <View style={styles.flex}>
-                  {field("Expiry", (
-                    <View style={styles.row}>
-                      <BrutalTextField containerStyle={styles.flex} value={expMonth} onChangeText={(v) => setExpMonth(v.replace(/\D/g, "").slice(0, 2))} placeholder="MM" keyboardType="number-pad" autoComplete="cc-exp-month" accessibilityLabel="Expiry month" />
-                      <BrutalTextField containerStyle={styles.flex} value={expYear} onChangeText={(v) => setExpYear(v.replace(/\D/g, "").slice(0, 4))} placeholder="YYYY" keyboardType="number-pad" autoComplete="cc-exp-year" accessibilityLabel="Expiry year" />
-                    </View>
-                  ))}
-                </View>
-                <View style={styles.cvv}>
-                  {field(
-                    "CVV",
-                    <BrutalTextField
-                      value={cvv}
-                      onChangeText={(v) => setCvv(v.replace(/\D/g, "").slice(0, 4))}
-                      placeholder="123"
-                      keyboardType="number-pad"
-                      secureTextEntry={!showSecrets}
-                      autoComplete="cc-csc"
-                      accessibilityLabel="Security code"
-                    />,
-                  )}
-                </View>
+                <Field
+                  containerStyle={styles.month}
+                  label="Month"
+                  value={expMonth}
+                  onChangeText={(v) => setExpMonth(v.replace(/\D/g, "").slice(0, 2))}
+                  placeholder="MM"
+                  keyboardType="number-pad"
+                  autoComplete="cc-exp-month"
+                  accessibilityLabel="Expiry month"
+                />
+                <Field
+                  containerStyle={styles.month}
+                  label="Year"
+                  value={expYear}
+                  onChangeText={(v) => setExpYear(v.replace(/\D/g, "").slice(0, 4))}
+                  placeholder="YYYY"
+                  keyboardType="number-pad"
+                  autoComplete="cc-exp-year"
+                  accessibilityLabel="Expiry year"
+                />
+                <Field
+                  containerStyle={styles.month}
+                  label="CVV"
+                  value={cvv}
+                  onChangeText={(v) => setCvv(v.replace(/\D/g, "").slice(0, 4))}
+                  placeholder="123"
+                  keyboardType="number-pad"
+                  secureTextEntry={!showSecrets}
+                  autoComplete="cc-csc"
+                  accessibilityLabel="Security code"
+                />
               </View>
             </>
           )}
@@ -303,63 +292,56 @@ export default function ItemScreen() {
             ADDRESS_FIELDS.map((f) => {
               const [label, props] = ADDRESS_LABELS[f];
               return (
-                <View key={f}>
-                  {field(
-                    label,
-                    <BrutalTextField
-                      value={address[f] ?? ""}
-                      onChangeText={(v) => setAddress((a) => ({ ...a, [f]: v }))}
-                      placeholder={label}
-                      {...props}
-                    />,
-                  )}
-                </View>
+                <Field
+                  key={f}
+                  label={label}
+                  value={address[f] ?? ""}
+                  onChangeText={(v) => setAddress((a) => ({ ...a, [f]: v }))}
+                  placeholder={label}
+                  {...props}
+                />
               );
             })}
 
-          {field(
-            kind === "note" ? "Note" : "Notes",
-            <BrutalTextField
-              value={notes}
-              onChangeText={setNotes}
-              placeholder={kind === "note" ? "Only you can read this" : "Anything else worth remembering"}
-              multiline
-              numberOfLines={kind === "note" ? 6 : 2}
-              textAlignVertical="top"
-              style={kind === "note" ? styles.noteBody : styles.notes}
-              right={kind === "note" && !isNew ? iconButton("copy-outline", "Copy note", () => copy("Note", notes)) : undefined}
-            />,
-            kind === "note" ? "" : "Optional",
-          )}
+          <Field
+            label={kind === "note" ? "Note" : "Notes"}
+            hint={kind === "note" ? undefined : "Optional"}
+            value={notes}
+            onChangeText={setNotes}
+            placeholder={kind === "note" ? "Only you can read this" : "Anything else worth remembering"}
+            multiline
+            numberOfLines={kind === "note" ? 6 : 2}
+            textAlignVertical="top"
+            style={kind === "note" ? styles.noteBody : styles.notes}
+            corner={kind === "note" && !isNew ? <IconButton icon="copy" label="Copy note" onPress={() => copy("Note", notes)} /> : undefined}
+          />
 
-          <View style={[styles.protect, { borderColor: colors.border, backgroundColor: colors.surface }]}>
-            <View style={styles.row}>
-              <Ionicons name="sync-outline" size={20} color={colors.text} />
-              <View style={styles.flex}>
-                <Text style={[styles.protectTitle, text]}>Sync with my browser</Text>
-                <Text style={[styles.protectSub, sub]}>Off: stays only on this phone</Text>
-              </View>
-              <ToggleSwitch value={syncOn} onValueChange={setSyncOn} label="Sync with my browser" />
-            </View>
-            <View style={[styles.row, styles.divider]}>
-              <Ionicons name="lock-closed-outline" size={20} color={colors.text} />
-              <View style={styles.flex}>
-                <Text style={[styles.protectTitle, text]}>Require PIN to view or use</Text>
-                <Text style={[styles.protectSub, sub]}>Asks for your PIN before opening it</Text>
-              </View>
-              <ToggleSwitch value={requirePin} onValueChange={setRequirePin} label="Require PIN to view or use" />
-            </View>
-          </View>
+          <RowTile>
+            <Row
+              icon="refresh-cw"
+              title="Sync with my browser"
+              sub="Off: stays only on this phone"
+              toggle={syncOn}
+              onPress={() => setSyncOn(!syncOn)}
+            />
+            <Row
+              icon="lock"
+              title="Require PIN to view or use"
+              sub="Asks for your PIN before opening it"
+              toggle={requirePin}
+              onPress={() => setRequirePin(!requirePin)}
+            />
+          </RowTile>
 
           {!!error && (
-            <Text style={[styles.error, { color: colors.error }]} accessibilityRole="alert">
+            <T type="label" color="danger" accessibilityRole="alert">
               {error}
-            </Text>
+            </T>
           )}
 
           <View style={styles.actions}>
-            <NeoBrutalButton label={busy ? "Saving..." : isNew ? "Save" : "Save changes"} onPress={save} disabled={busy} />
-            {!isNew && <NeoBrutalButton label="Delete" variant="error" onPress={confirmDelete} disabled={busy} />}
+            <Button big label={busy ? "Saving..." : isNew ? "Save" : "Save changes"} onPress={save} disabled={busy} />
+            {!isNew && <Button label="Delete" kind="danger" onPress={confirmDelete} disabled={busy} />}
           </View>
         </KeyboardScroll>
       </KeyboardAvoidingView>
@@ -378,25 +360,12 @@ export default function ItemScreen() {
 const styles = StyleSheet.create({
   container: { flex: 1 },
   centered: { alignItems: "center", justifyContent: "center", gap: 16, padding: 24 },
-  inner: { flex: 1, paddingHorizontal: 16, paddingTop: 16, gap: 12 },
-  header: { flexDirection: "row", alignItems: "center", gap: 14 },
-  title: { fontSize: 26, fontWeight: "900" },
-  scroll: { flex: 1 },
-  form: { gap: 14, paddingBottom: 16 },
-  labelRow: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", marginBottom: 6 },
-  label: { fontSize: 14, fontWeight: "800" },
-  hint: { fontSize: 13, fontWeight: "600" },
-  row: { flexDirection: "row", alignItems: "center", gap: 10 },
-  flex: { flex: 1 },
-  cvv: { width: 100 },
-  fieldIcons: { flexDirection: "row", alignItems: "center", gap: 4, paddingRight: 6 },
-  fieldIcon: { padding: 6 },
+  form: { gap: GAP, paddingHorizontal: PAGE, paddingTop: 4, paddingBottom: 16 },
+  row: { flexDirection: "row", flexWrap: "wrap", gap: GAP },
+  // Three in a row; they wrap when large text needs the room.
+  month: { flexGrow: 1, flexBasis: 90 },
+  icons: { flexDirection: "row", marginRight: -8 },
   notes: { minHeight: 64 },
   noteBody: { minHeight: 140 },
-  protect: { borderWidth: BORDER_WIDTH, borderRadius: RADIUS, padding: 14, gap: 12 },
-  divider: { paddingTop: 12, borderTopWidth: 1, borderTopColor: "rgba(128,128,128,0.35)" },
-  protectTitle: { fontSize: 14, fontWeight: "800" },
-  protectSub: { fontSize: 12, fontWeight: "600" },
-  error: { fontSize: 13, fontWeight: "700" },
-  actions: { gap: 10, paddingBottom: 8 },
+  actions: { gap: 4, marginTop: 6 },
 });
