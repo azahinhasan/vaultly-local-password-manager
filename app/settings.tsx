@@ -497,9 +497,32 @@ export default function SettingsScreen() {
       message:
         "Biometric unlock works for this long after you last typed your PIN. After that, the PIN is needed once.",
       options: PIN_EVERY_OPTIONS.map((o) => ({
-        label: o.label + (o.hours === pinEveryHours ? "  ✓" : ""),
-        onPress: () => setPinEveryHours(o.hours),
+        label: o.label + (o.hours === Infinity ? " (biometrics always work)" : "") + (o.hours === pinEveryHours ? "  ✓" : ""),
+        onPress: () => (o.hours === Infinity ? confirmNeverRequirePin() : setPinEveryHours(o.hours)),
       })),
+    });
+
+  // Needs the PIN, so someone holding your unlocked phone can't turn the check off.
+  const confirmNeverRequirePin = () =>
+    setDialog({
+      title: "Never require the PIN?",
+      message: "Biometric unlock will always work, however long ago you typed your PIN.",
+      highlightNote:
+        "Keep your PIN somewhere safe. It's easier to forget when you rarely type it, and you still need it if biometrics stop working.",
+      options: [
+        { label: "Cancel" },
+        {
+          label: "Never require",
+          onPress: async () => {
+            const ok = await askPin({
+              title: "Enter your PIN",
+              message: "Confirm it's you to turn off the regular PIN check.",
+              verify: verifyCurrentPin,
+            });
+            if (ok) setPinEveryHours(Infinity);
+          },
+        },
+      ],
     });
 
   const applyAutoLock = async (o: AutoLockOption) => {
@@ -653,7 +676,13 @@ export default function SettingsScreen() {
                 : "Lock after leaving the app",
             chooseAutoLock,
           )}
-          {valueTile("soft", "Require PIN every", `${pinEveryHours} h`, "Then biometric unlock needs the PIN once", choosePinEvery)}
+          {valueTile(
+            "soft",
+            "Require PIN every",
+            pinEveryHours === Infinity ? "Never" : `${pinEveryHours} h`,
+            pinEveryHours === Infinity ? "Biometric unlock always works" : "Then biometric unlock needs the PIN once",
+            choosePinEvery,
+          )}
         </View>
         <RowTile>
           <Row icon="key-round" title="Change PIN" onPress={() => router.push("/change-pin")} chevron />

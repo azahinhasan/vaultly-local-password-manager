@@ -7,12 +7,12 @@ import { PlatformsProvider, usePlatforms } from "@/context/PlatformsContext";
 import { SecurityProvider } from "@/context/SecurityContext";
 import { GAP, PAGE, RADIUS } from "@/constants/theme";
 import { ThemeProvider, useTheme } from "@/context/ThemeContext";
+import { useBiometricPrompt } from "@/hooks/use-biometric-prompt";
 import { usePinGate } from "@/hooks/use-pin-gate";
 import { useThemeColors } from "@/hooks/use-theme-colors";
 import { verifyEntryPin } from "@/utils/entry-pin";
 import { subscribeEntriesDeleted } from "@/utils/self-destruct";
 import { FieldKind, FillTarget, pickIdentifier, rankForTarget } from "@/utils/autofill-match";
-import { isBiometricAllowed, isBiometricAvailable, isBiometricEnabled } from "@/utils/biometric";
 import { filterEntries, usedCategories } from "@/utils/vault-filter";
 import { loadEncryptedVault, VaultEntry } from "@/utils/vault-storage";
 import { isLogin } from "@/utils/vault-items";
@@ -103,27 +103,12 @@ function Unlock({ target, saving }: { target: FillTarget; saving: boolean }) {
   const [error, setError] = useState("");
   const [checking, setChecking] = useState(false);
   const [shake, setShake] = useState(0);
-  const [hasBiometric, setHasBiometric] = useState(false);
-  const [pinNote, setPinNote] = useState("");
   const locked = !!lockedUntil && lockedUntil > Date.now();
 
   const tryBiometric = async () => {
     await unlockWithBiometric(); // success flips vaultKey and shows the picker
   };
-
-  useEffect(() => {
-    (async () => {
-      const on = (await isBiometricEnabled()) && (await isBiometricAvailable());
-      if (!on) return;
-      if (!(await isBiometricAllowed())) {
-        setPinNote("For your security, enter your PIN. Biometric unlock resumes after it.");
-        return;
-      }
-      setHasBiometric(true);
-      tryBiometric();
-    })();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  const { hasBiometric, pinNote } = useBiometricPrompt("autofill", tryBiometric);
 
   const onChange = (value: string) => {
     setPin(value);

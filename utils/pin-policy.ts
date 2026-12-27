@@ -3,6 +3,7 @@ export const PIN_EVERY_OPTIONS = [
   { hours: 24, label: "24 hours" },
   { hours: 48, label: "48 hours" },
   { hours: 72, label: "72 hours" },
+  { hours: Infinity, label: "Never" },
 ] as const;
 
 export const DEFAULT_PIN_EVERY_HOURS = 24;

@@ -3,12 +3,8 @@ import { PinBoxInput } from "@/components/PinBoxInput";
 import { THEME_ICONS } from "@/constants/theme-icons";
 import { useAuth } from "@/context/AuthContext";
 import { useTheme } from "@/context/ThemeContext";
+import { useBiometricPrompt } from "@/hooks/use-biometric-prompt";
 import { useThemeColors } from "@/hooks/use-theme-colors";
-import {
-  isBiometricAllowed,
-  isBiometricAvailable,
-  isBiometricEnabled,
-} from "@/utils/biometric";
 import * as Haptics from "expo-haptics";
 import { useRouter } from "expo-router";
 import { useEffect, useState } from "react";
@@ -34,8 +30,6 @@ export default function PinUnlockScreen() {
     contextLockedUntil,
   );
   const [remainingSeconds, setRemainingSeconds] = useState(0);
-  const [hasBiometric, setHasBiometric] = useState(false);
-  const [pinNote, setPinNote] = useState("");
   const [shakeSignal, setShakeSignal] = useState(0);
 
   useEffect(() => {
@@ -64,22 +58,7 @@ export default function PinUnlockScreen() {
       router.replace("/vault");
     }
   };
-
-  useEffect(() => {
-    (async () => {
-      const enabled =
-        (await isBiometricEnabled()) && (await isBiometricAvailable());
-      if (!enabled) return;
-      // Biometrics are only allowed for a while after the last manual PIN entry.
-      if (!(await isBiometricAllowed())) {
-        setPinNote("For your security, enter your PIN. Biometric unlock resumes after it.");
-        return;
-      }
-      setHasBiometric(true);
-      tryBiometric();
-    })();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+  const { hasBiometric, pinNote } = useBiometricPrompt("app", tryBiometric);
 
   const isLocked = remainingSeconds > 0;
 

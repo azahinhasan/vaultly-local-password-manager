@@ -188,7 +188,7 @@ test("phone as a login identifier", () => {
   assert.equal(filterEntries([a], "8801", null, DEFAULT_PLATFORMS).length, 1);
 });
 
-import { AUTO_LOCK_OPTIONS, autoLockOption, isPinRecent } from "./pin-policy.ts";
+import { AUTO_LOCK_OPTIONS, autoLockOption, DEFAULT_PIN_EVERY_HOURS, isPinEveryHours, isPinRecent } from "./pin-policy.ts";
 
 test("PIN interval policy", () => {
   const H = 3_600_000, now = 1_000_000 * H;
@@ -199,6 +199,13 @@ test("PIN interval policy", () => {
   assert.equal(isPinRecent(null, 72, now), false); // never entered / pre-feature data
   assert.equal(isPinRecent(now + H, 24, now), false); // clock set back
   assert.equal(isPinRecent(NaN, 24, now), false);
+  // "Never" survives being stored as text, and stays opt-in.
+  const never = Number(String(Infinity));
+  assert.equal(isPinEveryHours(never), true);
+  assert.equal(isPinRecent(now - 10_000 * H, never, now), true);
+  assert.equal(isPinRecent(null, never, now), false);
+  assert.equal(DEFAULT_PIN_EVERY_HOURS, 24);
+  for (const v of [null, "", "bogus"]) assert.equal(isPinEveryHours(Number(v)), false); // falls back to the default
 });
 
 test("auto-lock: staying unlocked is opt-in and runs out on time", () => {
