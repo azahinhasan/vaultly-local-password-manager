@@ -1,6 +1,6 @@
 import { PLATFORM_TARGETS } from "../../constants/platforms.ts";
 import {
-  findExistingEntry,
+  loginToUpdate,
   guessPlatformName,
   matchesTarget,
   normalizeSite,
@@ -78,6 +78,8 @@ interface Pending {
   url: string;
   login: string;
   password: string;
+  /** The password it replaces, from a change-password form. */
+  current?: string;
   at: number;
 }
 /** A typed address, kept apart from a login: one sign-up form can have both. */
@@ -92,6 +94,8 @@ interface ProtectedFill {
   url: string;
   id: string;
   kind: FieldKind | null;
+  /** Set: not a fill, but this new password to save in the login. */
+  update?: string;
   at: number;
 }
 
@@ -373,6 +377,9 @@ async function getPending(sender: Sender): Promise<Pending | null> {
   return p && Date.now() - p.at < PENDING_MS ? p : null;
 }
 
+const loginFor = (entries: Entry[], p: Pending) =>
+  loginToUpdate(entries, targetOf(p.url), { username: p.login, password: p.password, current: p.current }, PLATFORM_TARGETS);
+
 async function getPendingAddress(sender: Sender): Promise<PendingAddress | null> {
   const k = pendingAddressKey(sender);
   const p = (await chrome.storage.session.get(k))[k] as PendingAddress | undefined;
@@ -640,7 +647,7 @@ async function handle(msg: Record<string, any>, sender: Sender): Promise<unknown
       if (!p) return { has: false };
       const entry = (await load(await needKey())).find((e) => e.id === p.id);
       return entry
-        ? { has: true, platform: entry.platform, hasCustomPin: !!entry.customPin }
+        ? { has: true, platform: entry.platform, hasCustomPin: !!entry.customPin, update: p.update !== undefined }
         : { has: false };
     }
 
@@ -651,6 +658,12 @@ async function handle(msg: Record<string, any>, sender: Sender): Promise<unknown
       if (!entry) return { ok: false };
       if (!matchesTarget(entry, targetOf(p.url), PLATFORM_TARGETS)) throw new Error("Not a login for this site.");
       await chrome.storage.session.remove("protectedFill");
+      if (p.update !== undefined) {
+        const key = await needKey();
+        const { id, update } = p;
+        await save(key, (await load(key)).map((e) => (e.id === id ? { ...e, password: update, updatedAt: Date.now() } : e)));
+        return { ok: true };
+      }
       // Only to the exact page that asked, so a page loaded since can't receive it.
       await chrome.tabs.sendMessage(
         p.tabId,
@@ -764,19 +777,22 @@ async function handle(msg: Record<string, any>, sender: Sender): Promise<unknown
           const typedReal =
             !!key &&
             (await load(key)).some(
-              (e) => e.password === msg.password && matchesTarget(e, { webDomain: real, packageName: null }, PLATFORM_TARGETS),
+              (e) => [msg.password, msg.current].includes(e.password) && matchesTarget(e, { webDomain: real, packageName: null }, PLATFORM_TARGETS),
             );
           return { lookalike: real, phished: typedReal };
         }
       }
       // A password Vaultly just generated is always offered: losing it would lock the user out.
       if (!msg.password || (!msg.generated && isNever(url, await neverList()))) return {};
+      const pending: Pending = {
+        url,
+        login: String(msg.login),
+        password: String(msg.password),
+        ...(msg.current ? { current: String(msg.current) } : {}),
+        at: Date.now(),
+      };
       const key = await getKey();
-      if (key) {
-        const existing = findExistingEntry(await load(key), targetOf(url), String(msg.login), PLATFORM_TARGETS);
-        if (existing?.password === msg.password) return {}; // already saved
-      }
-      const pending: Pending = { url, login: String(msg.login), password: String(msg.password), at: Date.now() };
+      if (key && loginFor(await load(key), pending).entry?.password === pending.password) return {}; // already saved
       await chrome.storage.session.set({ [pendingKey(sender)]: pending });
       return {};
     }
@@ -820,7 +836,16 @@ async function handle(msg: Record<string, any>, sender: Sender): Promise<unknown
         return a ? { has: true, address: itemSummary({ kind: "address", platform: "", address: a.address }) } : { has: false };
       }
       const name = guessPlatformName(targetOf(p.url), PLATFORM_TARGETS) || normalizeSite(p.url);
-      return { has: true, platform: name, login: p.login };
+      const key = await getKey(false);
+      const { entry, choices } = key ? loginFor(await load(key), p) : { choices: [] };
+      const label = (e: Entry) => (e.requirePin ? "Protected login" : loginOf(e) || "No username");
+      return {
+        has: true,
+        platform: entry?.platform ?? name,
+        login: entry ? label(entry) : p.login,
+        update: !!entry,
+        choices: choices.map((e) => ({ id: e.id, platform: e.platform, login: label(e) })),
+      };
     }
 
     case "confirmSave": {
@@ -829,7 +854,30 @@ async function handle(msg: Record<string, any>, sender: Sender): Promise<unknown
       const key = await getKey();
       if (!key) return { locked: true };
       const entries = await load(key);
-      const existing = findExistingEntry(entries, targetOf(p.url), p.login, PLATFORM_TARGETS);
+      // Worked out again here: the page's answer only counts for one of this site's own logins.
+      const { entry, choices } = loginFor(entries, p);
+      if (!entry && choices.length > 0 && msg.id === undefined) return { ask: true }; // was locked when first shown
+      const existing = entry ?? choices.find((e) => e.id === msg.id);
+      if (!existing && msg.id !== undefined && msg.id !== "new") return { saved: false };
+      if (existing?.requirePin) {
+        // Its PIN is typed in the popup, never on the page (as in askProtectedFill).
+        const fill: ProtectedFill = {
+          tabId: sender.tab!.id!,
+          documentId: sender.documentId!,
+          url: p.url,
+          id: existing.id,
+          kind: null,
+          update: p.password,
+          at: Date.now(),
+        };
+        await chrome.storage.session.set({ protectedFill: fill });
+        await chrome.storage.session.remove(pendingKey(sender));
+        const opened = await chrome.action.openPopup().then(
+          () => true,
+          () => false,
+        );
+        return { needsPin: true, opened };
+      }
       if (existing) Object.assign(existing, { password: p.password, updatedAt: Date.now() });
       else entries.push(newEntry(p.url, p.login, p.password));
       await save(key, entries);

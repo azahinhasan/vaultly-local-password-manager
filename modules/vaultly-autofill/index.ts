@@ -1,6 +1,6 @@
 import { requireOptionalNativeModule } from "expo-modules-core";
 import { Platform } from "react-native";
-import type { FieldKind, FillTarget } from "../../utils/autofill-match";
+import type { FieldKind, FillTarget, PasswordField } from "../../utils/autofill-match";
 
 /** What Android asked Vaultly to do: fill a login, or save a submitted one. */
 export interface AutofillRequest extends FillTarget {
@@ -9,7 +9,8 @@ export interface AutofillRequest extends FillTarget {
   usernameKind: FieldKind | null;
   /** Save mode only: the values that were typed into the form. */
   username: string | null;
-  password: string | null;
+  /** Every filled-in password box, in page order (a change-password form has up to three). */
+  passwords: PasswordField[];
 }
 
 interface NativeAutofill {

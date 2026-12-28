@@ -58,7 +58,9 @@ class VaultlyAutofillModule : Module() {
         "webDomain" to activity.targetDomain,
         "usernameKind" to activity.usernameKind,
         "username" to activity.saveUsername,
-        "password" to activity.savePassword
+        "passwords" to activity.savePasswords.mapIndexed { i, value ->
+          mapOf("value" to value, "hint" to activity.savePasswordHints.getOrNull(i)?.ifEmpty { null })
+        }
       )
     }
 

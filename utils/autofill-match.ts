@@ -137,6 +137,59 @@ export function findExistingEntry<
   );
 }
 
+/** A filled-in password box; hint: what the page says it's for, if it says. */
+export interface PasswordField {
+  value: string;
+  hint: "new" | "current" | null;
+}
+
+/**
+ * Which typed password is the one to save. On a change-password form that's the
+ * new one, and `current` is the one it replaces. null when the new password and
+ * its repeat differ: the site will refuse that, so there's nothing to save yet.
+ */
+export function pickPasswords(fields: PasswordField[]): { password: string; current?: string } | null {
+  const typed = fields.filter((f) => f.value);
+  const v = typed.map((f) => f.value);
+  if (v.length === 0) return null;
+  const fresh = typed.filter((f) => f.hint === "new").map((f) => f.value);
+  if (fresh.length > 0 && fresh.length < v.length) {
+    if (fresh.some((x) => x !== fresh[0])) return null;
+    const current = typed.find((f) => f.hint === "current") ?? (typed[0].hint === null ? typed[0] : undefined);
+    return current && current.value !== fresh[0] ? { password: fresh[0], current: current.value } : { password: fresh[0] };
+  }
+  // No useful hints: go by order (current, new, repeat).
+  if (v.every((x) => x === v[0])) return { password: v[0] };
+  if (v.length === 2) return { password: v[1], current: v[0] };
+  if (v[1] === v[2]) return { password: v[1], current: v[0] };
+  return v[0] === v[1] ? { password: v[0] } : null;
+}
+
+/**
+ * The saved login a submitted password belongs to. Change-password pages often
+ * don't show the username, so the current password identifies the login too.
+ * `choices`: it could be any of these, ask the user. Neither: it's a new login.
+ */
+export function loginToUpdate<
+  T extends Matchable & { username?: string; email?: string; phone?: string; password: string },
+>(
+  entries: T[],
+  target: FillTarget,
+  typed: { username: string; password: string; current?: string },
+  platformTargets: Record<string, Targets>,
+): { entry?: T; choices: T[] } {
+  const named = findExistingEntry(entries, target, typed.username, platformTargets);
+  if (named) return { entry: named, choices: [] };
+  const onSite = entries.filter((e) => matchesTarget(e, target, platformTargets));
+  if (typed.current !== undefined) {
+    const same = onSite.filter((e) => e.password === typed.current);
+    return same.length === 1 ? { entry: same[0], choices: [] } : { choices: same.length > 0 ? same : onSite };
+  }
+  if (typed.username.trim()) return { choices: [] };
+  const saved = onSite.find((e) => e.password === typed.password);
+  return saved ? { entry: saved, choices: [] } : { choices: onSite };
+}
+
 export type IdentifierKind = "phone" | "email" | "username";
 
 /** What kind of login identifier a typed value is: an email, a phone number, or a username. */

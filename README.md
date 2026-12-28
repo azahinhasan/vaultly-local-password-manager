@@ -29,8 +29,8 @@ A free, offline password manager for Android, with a browser extension for Chrom
 
 ### Autofill
 
-- **On Android:** fills logins in Chrome and other apps, and offers to save new ones.
-- **In the browser:** the extension fills logins, cards, addresses and 2FA codes, and offers to save new logins and addresses.
+- **On Android:** fills logins in Chrome and other apps, and offers to save new ones or update a changed password.
+- **In the browser:** the extension fills logins, cards, addresses and 2FA codes, offers to save new logins and addresses, and offers to update a password you change on a site.
 - **Strong passwords on sign-up:** the extension suggests one on sign-up and change-password forms.
 - **Fake-site warning:** the extension warns when a site imitates a real one (for example `faceb00k.com`), and never fills or saves logins there.
 

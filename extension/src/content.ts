@@ -1,3 +1,4 @@
+import { pickPasswords } from "../../utils/autofill-match.ts";
 import { generatePassword } from "../../utils/password.ts";
 import { send } from "./send.ts";
 import { applyTheme, savedTheme, themeFrom } from "./theme.ts";
@@ -53,6 +54,8 @@ root.append(
   .warn .head p { font-weight: 500; }
   .warn .head p b { display: block; color: var(--danger); font-size: 16px; font-weight: 700; margin-bottom: 4px; }
   .head { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 12px; }
+  .head:has(.choices) { flex-wrap: wrap; }
+  .choices { width: 100%; max-height: 222px; overflow-y: auto; border-radius: 12px; background: var(--chip); }
   .head p { flex: 1; margin: 0; font-size: 15px; font-weight: 700; overflow-wrap: anywhere; }
   .sub { display: block; margin-top: 4px; font-weight: 500; font-size: 14px; color: var(--muted); }
   .x { flex: none; width: 32px; height: 32px; margin: -6px -6px 0 0; border: 0; border-radius: 11px; background: none;
@@ -115,6 +118,15 @@ function isNewPassword(pw: HTMLInputElement): boolean {
     `${pw.name} ${pw.id} ${pw.placeholder} ${pw.getAttribute("aria-label") ?? ""} ${form?.id ?? ""} ${form?.getAttribute("action") ?? ""}`,
   );
 }
+
+/** The password to save from this form, and the one it replaces on a change-password form. */
+const typedPasswords = (scope: ParentNode) =>
+  pickPasswords(
+    [...scope.querySelectorAll<HTMLInputElement>("input[type=password]")].map((p) => ({
+      value: p.value,
+      hint: /new-password/i.test(p.autocomplete) ? "new" : /current-password/i.test(p.autocomplete) ? "current" : null,
+    })),
+  );
 
 /** The username/email/phone field that goes with a password field: the last visible one before it. */
 function identifierFor(pw: HTMLInputElement | null, scope: ParentNode) {
@@ -417,8 +429,9 @@ function useStrongPassword(field: HTMLInputElement) {
   const targets = visiblePasswords(scope).filter((p) => p === field || isNewPassword(p));
   for (const p of targets) setValue(p, password);
   const login = identifierFor(targets[0] ?? field, scope)?.value.trim() ?? "";
-  lastOffered = login + "\n" + password;
-  send({ type: "offerSave", login, password, generated: true }).catch(() => {});
+  const current = typedPasswords(scope)?.current;
+  lastOffered = [login, password, current].join("\n");
+  send({ type: "offerSave", login, password, current, generated: true }).catch(() => {});
   drop.replaceChildren(
     el("div", "note", "Strong password filled in. Vaultly will offer to save it after you sign up."),
   );
@@ -551,12 +564,15 @@ function capture(from: Element) {
   const scope = scopeOf(from);
   const pw = [...scope.querySelectorAll<HTMLInputElement>("input[type=password]")].find((p) => p.value);
   if (!pw) return;
+  const typed = typedPasswords(scope);
+  if (!typed) return;
   const login = identifierFor(pw, scope)?.value.trim() ?? "";
-  if (lastOffered === login + "\n" + pw.value) return;
-  lastOffered = login + "\n" + pw.value;
+  const key = [login, typed.password, typed.current].join("\n");
+  if (lastOffered === key) return;
+  lastOffered = key;
   // If the page doesn't navigate (single-page apps), show the bar here; if it
   // does, the next page asks for the pending save on load.
-  send<{ lookalike?: string; phished?: boolean }>({ type: "offerSave", login, password: pw.value })
+  send<{ lookalike?: string; phished?: boolean }>({ type: "offerSave", login, ...typed })
     .then((r) => {
       if (r?.lookalike) return void (r.phished && showWarning(location.hostname, r.lookalike, true));
       setTimeout(showSaveBar, 1500);
@@ -595,7 +611,7 @@ function captureAddress(from: Element) {
 }
 
 const ADDRESS_SUBMIT_TEXT = /place.?order|\bpay\b|\bship|deliver|check\s?out|use this/i;
-const SUBMIT_TEXT = /log\s?in|sign\s?in|sign\s?up|register|create|join|continue|next|submit|verify|save/i;
+const SUBMIT_TEXT = /log\s?in|sign\s?in|sign\s?up|register|create|join|continue|next|submit|verify|save|change|update|reset|confirm|done|\bset\b/i;
 document.addEventListener(
   "submit",
   (e) => {
@@ -626,16 +642,31 @@ document.addEventListener(
   true,
 );
 
+interface Choice { id: string; platform: string; login: string }
+
 async function showSaveBar() {
   if (!bar.hidden) return;
-  const p = await send<{ has: boolean; platform?: string; login?: string; address?: string }>({ type: "pendingSave" }).catch(() => null);
+  const p = await send<{ has: boolean; platform?: string; login?: string; update?: boolean; choices?: Choice[]; address?: string }>({
+    type: "pendingSave",
+  }).catch(() => null);
   if (!p?.has) return;
   const isAddress = p.address !== undefined;
-  const text = el("p", "", isAddress ? "Save this address to Vaultly?" : `Save ${p.login || "this login"} for ${p.platform} to Vaultly?`);
+  const choices = p.choices ?? [];
+  const text = el(
+    "p",
+    "",
+    isAddress
+      ? "Save this address to Vaultly?"
+      : p.update
+        ? `Update the password for ${p.login} on ${p.platform}?`
+        : choices.length > 0
+          ? `New password for ${p.platform}. Which login is it for?`
+          : `Save ${p.login || "this login"} for ${p.platform} to Vaultly?`,
+  );
   if (isAddress) text.append(el("span", "sub", p.address));
   const x = el("button", "x", "×");
   x.setAttribute("aria-label", "Close");
-  const save = el("button", "btn primary", "Save");
+  const save = el("button", "btn primary", p.update ? "Update" : "Save");
   const later = el("button", "btn", "Not now");
   const never = el("button", "btn quiet", "Never for this site");
 
@@ -657,15 +688,26 @@ async function showSaveBar() {
   x.onclick = later.onclick = dismiss(isAddress ? "dismissAddress" : "dismissSave");
   never.onclick = dismiss("neverSave");
 
-  save.onclick = async () => {
+  /** id: the login the user chose, or "new"; only when there was a choice. */
+  const confirm = async (id?: string) => {
     save.disabled = true;
-    const r = await send<{ saved?: boolean; locked?: boolean; updated?: boolean }>({
+    const r = await send<{ saved?: boolean; locked?: boolean; updated?: boolean; ask?: boolean; needsPin?: boolean; opened?: boolean }>({
       type: isAddress ? "confirmAddress" : "confirmSave",
+      id,
     }).catch(() => null);
     save.disabled = false;
     if (r?.locked) {
-      text.textContent = "Vaultly is locked. Unlock it from the toolbar icon, then press Save again.";
+      text.textContent = "Vaultly is locked. Unlock it from the toolbar icon, then press the button again.";
       return;
+    }
+    if (r?.ask) {
+      bar.hidden = true;
+      return void showSaveBar(); // unlocked now, so it can say which logins there are
+    }
+    if (r?.needsPin) {
+      const where = r.opened ? "Enter its PIN in the Vaultly popup" : "Click the Vaultly icon in the toolbar and enter its PIN";
+      bar.replaceChildren(el("div", "done", `${where} to update this login.`));
+      return void setTimeout(close, 5000);
     }
     if (!r?.saved) {
       text.textContent = "Couldn't save. Try again from the Vaultly popup.";
@@ -677,10 +719,22 @@ async function showSaveBar() {
     setTimeout(close, 1800);
   };
 
+  save.onclick = () => confirm();
+
   const head = el("div", "head");
   head.append(text, x);
   const actions = el("div", "actions");
-  actions.append(save, later);
+  if (choices.length > 0) {
+    const list = el("div", "choices");
+    for (const c of [...choices, { id: "new", platform: "Save as a new login", login: p.login || "" }]) {
+      const row = el("button", "row");
+      row.append(el("b", "", c.platform), el("span", "", c.login));
+      row.onclick = () => confirm(c.id);
+      list.append(row);
+    }
+    head.append(list);
+  } else actions.append(save);
+  actions.append(later);
   // "Never" would also stop this site's logins from being offered, so it's only on the login question.
   if (!isAddress) actions.append(never);
   bar.replaceChildren(head, actions);

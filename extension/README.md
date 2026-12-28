@@ -6,7 +6,7 @@ For Chrome, Brave and Edge (Manifest V3). It keeps your vault encrypted in the b
 
 - **Logins / Wallet / Authenticator:** logins; cards, addresses and secure notes; live 2FA codes.
 - **Autofill:** a dropdown on login, checkout and 2FA fields. Cards are filled only on https pages, and only into visible fields.
-- **Saving:** offers to save new logins, and addresses you type into a form (never cards). You can keep a never-save list for sites you don't want saved.
+- **Saving:** offers to save new logins, and addresses you type into a form (never cards). When you change a password on a site, it offers to update the saved one. You can keep a never-save list for sites you don't want saved.
 - **Strong password on sign-up:** fills the password and confirm fields with a random 20-character password.
 - **Fake-site warning:** warns about lookalike sites, and never fills or saves logins on them.
 - **Password health:** weak, reused, old and breached passwords.

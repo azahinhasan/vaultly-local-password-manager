@@ -81,7 +81,10 @@ class VaultlyAutofillService : AutofillService() {
         SaveInfo.SAVE_DATA_TYPE_USERNAME or SaveInfo.SAVE_DATA_TYPE_PASSWORD,
         arrayOf(passwordId)
       )
-      parsed.usernameId?.let { save.setOptionalIds(arrayOf(it)) }
+      // The other password fields too (new and repeat, when changing a password):
+      // Android only offers to save when a field it watches was changed by hand.
+      val optional = listOfNotNull(parsed.usernameId) + parsed.otherPasswordIds
+      if (optional.isNotEmpty()) save.setOptionalIds(optional.toTypedArray())
       // Many apps close the login screen on success instead of submitting.
       save.setFlags(SaveInfo.FLAG_SAVE_ON_ALL_VIEWS_INVISIBLE)
       response.setSaveInfo(save.build())
@@ -93,8 +96,7 @@ class VaultlyAutofillService : AutofillService() {
   override fun onSaveRequest(request: SaveRequest, callback: SaveCallback) {
     val structure = request.fillContexts.lastOrNull()?.structure
     val parsed = structure?.let { FieldParser().parse(it) }
-    val password = parsed?.passwordText
-    if (parsed == null || password.isNullOrEmpty() || parsed.packageName == packageName) {
+    if (parsed == null || parsed.passwordTexts.isEmpty() || parsed.packageName == packageName) {
       callback.onSuccess()
       return
     }
@@ -111,7 +113,9 @@ class VaultlyAutofillService : AutofillService() {
       .putExtra(VaultlyAutofillActivity.EXTRA_PACKAGE, parsed.packageName)
       .putExtra(VaultlyAutofillActivity.EXTRA_DOMAIN, parsed.webDomain)
       .putExtra(VaultlyAutofillActivity.EXTRA_SAVE_USERNAME, parsed.usernameText)
-      .putExtra(VaultlyAutofillActivity.EXTRA_SAVE_PASSWORD, password)
+      // All of them: the app works out which is the new one (pickPasswords).
+      .putExtra(VaultlyAutofillActivity.EXTRA_SAVE_PASSWORDS, parsed.passwordTexts.toTypedArray())
+      .putExtra(VaultlyAutofillActivity.EXTRA_SAVE_PASSWORD_HINTS, parsed.passwordHints.toTypedArray())
       .putExtra(VaultlyAutofillActivity.EXTRA_USERNAME_KIND, parsed.usernameKind)
     val sender = PendingIntent.getActivity(
       this,
@@ -136,10 +140,13 @@ private class Parsed {
   var usernameText: String? = null
   /** "phone", "email", "username" or "any" (e.g. "Mobile number or email"). */
   var usernameKind: String? = null
-  var passwordText: String? = null
+  val otherPasswordIds = mutableListOf<AutofillId>()
+  /** Every filled-in password field in page order, and what each is for: "new", "current" or "". */
+  val passwordTexts = mutableListOf<String>()
+  val passwordHints = mutableListOf<String>()
 }
 
-/** Finds the first password field and the username/email field before it. */
+/** Finds the password fields and the username/email field before the first one. */
 @RequiresApi(Build.VERSION_CODES.O)
 private class FieldParser {
   private val result = Parsed()
@@ -168,11 +175,18 @@ private class FieldParser {
     if (id != null && node.autofillType == android.view.View.AUTOFILL_TYPE_TEXT) {
       val kind = classify(node)
       when (kind.first) {
-        Kind.PASSWORD -> if (result.passwordId == null) {
-          result.passwordId = id
-          result.passwordText = textOf(node)
-          if (result.usernameId == null) {
-            lastUser?.let { useAsUsername(it) }
+        Kind.PASSWORD -> {
+          if (result.passwordId == null) {
+            result.passwordId = id
+            if (result.usernameId == null) {
+              lastUser?.let { useAsUsername(it) }
+            }
+          } else {
+            result.otherPasswordIds.add(id)
+          }
+          textOf(node)?.takeIf { it.isNotEmpty() }?.let {
+            result.passwordTexts.add(it)
+            result.passwordHints.add(kind.second ?: "")
           }
         }
         Kind.USERNAME -> {
@@ -212,7 +226,15 @@ private class FieldParser {
         variation == InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD ||
         variation == InputType.TYPE_TEXT_VARIATION_WEB_PASSWORD)) ||
       html?.get("type") == "password"
-    if (isPassword) return Kind.PASSWORD to null
+    if (isPassword) {
+      // Apps say "newPassword", web pages say autocomplete="new-password".
+      val says = (hints + listOfNotNull(html?.get("autocomplete"))).joinToString(" ")
+      return Kind.PASSWORD to when {
+        says.contains("newpassword") || says.contains("new-password") -> "new"
+        says.contains("current-password") -> "current"
+        else -> null
+      }
+    }
 
     val label = listOfNotNull(node.idEntry, node.hint, html?.get("name"), html?.get("autocomplete"))
       .joinToString(" ").lowercase()

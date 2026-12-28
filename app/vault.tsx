@@ -26,7 +26,7 @@ import * as Clipboard from "expo-clipboard";
 import { copySecret } from "@/utils/clipboard";
 import { Redirect, useRouter } from "expo-router";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, FlatList, ScrollView, StyleSheet, View } from "react-native";
+import { ActivityIndicator, AppState, FlatList, ScrollView, StyleSheet, View } from "react-native";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 
 const REVEAL_MS = 15_000;
@@ -111,6 +111,14 @@ export default function VaultScreen() {
       }),
     [vaultKey],
   );
+
+  // Autofill saves from its own screen, so reload when the user comes back here.
+  useEffect(() => {
+    const sub = AppState.addEventListener("change", (state) => {
+      if (state === "active" && vaultKey) loadEncryptedVault(vaultKey).then(setEntries).catch(() => {});
+    });
+    return () => sub.remove();
+  }, [vaultKey]);
 
   useEffect(
     () =>

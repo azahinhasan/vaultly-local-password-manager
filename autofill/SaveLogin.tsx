@@ -1,4 +1,4 @@
-import { Button, Field, Icon, IconButton, T, Tile, useSnackbar } from "@/components/Bento";
+import { Button, Field, Icon, IconButton, Row, RowTile, T, Tile, useSnackbar } from "@/components/Bento";
 import { KeyboardScroll } from "@/components/KeyboardScroll";
 import { OTHER_CATEGORY, PLATFORM_TARGETS } from "@/constants/platforms";
 import { GAP, PAGE } from "@/constants/theme";
@@ -13,8 +13,11 @@ import {
   FillTarget,
   classifyIdentifier,
   FieldKind,
-  findExistingEntry,
   guessPlatformName,
+  loginToUpdate,
+  PasswordField,
+  pickIdentifier,
+  pickPasswords,
 } from "@/utils/autofill-match";
 import {
   loadEncryptedVault,
@@ -29,18 +32,18 @@ import { SafeAreaView } from "react-native-safe-area-context";
 /**
  * "Save to Vaultly?" screen: shown after you unlock, for a login that was just
  * submitted in another app or browser. Offers to add it, or to update the
- * password when the same account is already saved.
+ * password when the same account is already saved (also from a change-password form).
  */
 export function SaveLogin({
   target,
   username: typedUsername,
   usernameKind,
-  password: typedPassword,
+  passwords,
 }: {
   target: FillTarget;
   username: string;
   usernameKind: FieldKind | null;
-  password: string;
+  passwords: PasswordField[];
 }) {
   const { vaultKey, verifyCurrentPin } = useAuth();
   const [pinDialog, askPin] = usePinGate();
@@ -53,7 +56,11 @@ export function SaveLogin({
     guessPlatformName(target, PLATFORM_TARGETS),
   );
   const [username, setUsername] = useState(typedUsername);
-  const [password, setPassword] = useState(typedPassword);
+  // null: the new password and its repeat differ, so the user checks it below.
+  const [picked] = useState(() => pickPasswords(passwords));
+  const [password, setPassword] = useState(picked?.password ?? passwords.at(-1)?.value ?? "");
+  /** The login the user says this password is for, or "new"; only when it isn't clear. */
+  const [choice, setChoice] = useState<string | null>(null);
   const [notes, setNotes] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState("");
@@ -72,13 +79,19 @@ export function SaveLogin({
       .catch(() => setError("Couldn't open your vault."));
   }, [vaultKey]);
 
-  const existing = useMemo(
+  const { entry: found, choices } = useMemo(
     () =>
-      entries
-        ? findExistingEntry(entries, target, username, PLATFORM_TARGETS)
-        : undefined,
-    [entries, target, username],
+      loginToUpdate(
+        entries ?? [],
+        target,
+        { username, password: picked?.password ?? "", current: picked?.current },
+        PLATFORM_TARGETS,
+      ),
+    [entries, target, username, picked],
   );
+  const existing = found ?? choices.find((e) => e.id === choice);
+  const mustChoose = !existing && choices.length > 0 && choice !== "new";
+  const nameOf = (e: VaultEntry) => (e.requirePin ? "Protected login" : pickIdentifier(e, null) || "No username");
   const unchanged = !!existing && existing.password === password;
   const site = target.webDomain || target.packageName || "";
 
@@ -177,6 +190,11 @@ export function SaveLogin({
       setTimeout(cancelAutofill, 700);
       return;
     }
+    // Replacing a saved password is always confirmed on the form.
+    if (existing || choices.length > 0 || !picked) {
+      setAuto(false);
+      return;
+    }
     save().then((saved) => {
       if (!saved) setAuto(false);
     });
@@ -199,7 +217,7 @@ export function SaveLogin({
       <View style={styles.header}>
         <View style={styles.fill}>
           <T type="title" accessibilityRole="header">
-            Save login?
+            {existing && !unchanged ? "Update password?" : "Save login?"}
           </T>
           {!!site && (
             <T type="caption" color="muted" numberOfLines={1}>
@@ -217,12 +235,33 @@ export function SaveLogin({
             <T color="onSoft" style={styles.fill}>
               {unchanged
                 ? "This login is already saved."
-                : `You already have a login for this account (${existing.platform}). Save to update its password.`}
+                : `This replaces the saved password for ${nameOf(existing)} (${existing.platform}). The old one stays in its history.`}
             </T>
           </Tile>
         )}
 
-        {!existing && (
+        {!found && choices.length > 0 && (
+          <>
+            <T type="label">Which login is this password for?</T>
+            <RowTile>
+              {[
+                ...choices.map((e) => ({ id: e.id, title: e.platform, sub: nameOf(e) })),
+                { id: "new", title: "Save as a new login", sub: undefined },
+              ].map((c) => (
+                <Row
+                  key={c.id}
+                  title={c.title}
+                  sub={c.sub}
+                  onPress={() => setChoice(c.id)}
+                  label={`${c.title}${c.sub ? `, ${c.sub}` : ""}${choice === c.id ? ", chosen" : ""}`}
+                  right={choice === c.id ? <Icon name="check" /> : undefined}
+                />
+              ))}
+            </RowTile>
+          </>
+        )}
+
+        {!existing && !mustChoose && (
           <Field
             label="Platform"
             value={platform}
@@ -233,14 +272,16 @@ export function SaveLogin({
           />
         )}
 
-        <Field
-          label="Username, email or phone"
-          value={username}
-          onChangeText={setUsername}
-          placeholder="Username, email or phone"
-          autoCapitalize="none"
-          autoCorrect={false}
-        />
+        {!existing && !mustChoose && (
+          <Field
+            label="Username, email or phone"
+            value={username}
+            onChangeText={setUsername}
+            placeholder="Username, email or phone"
+            autoCapitalize="none"
+            autoCorrect={false}
+          />
+        )}
 
         <Field
           label="Password"
@@ -287,7 +328,7 @@ export function SaveLogin({
             big
             label={saving ? "Saving..." : existing ? "Update password" : "Save to Vaultly"}
             onPress={save}
-            disabled={saving || !password}
+            disabled={saving || !password || mustChoose}
           />
         )}
       </View>

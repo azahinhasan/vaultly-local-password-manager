@@ -237,13 +237,14 @@ async function start() {
     has: boolean;
     platform?: string;
     hasCustomPin?: boolean;
+    update?: boolean;
   }>({
     type: "getProtectedFill",
     tabId: tab?.id,
   });
   if (pf.has) {
     const filled = await askSecret(
-      `Fill ${pf.platform}`,
+      pf.update ? `Update password for ${pf.platform}` : `Fill ${pf.platform}`,
       !!pf.hasCustomPin,
       async (secret) =>
         (

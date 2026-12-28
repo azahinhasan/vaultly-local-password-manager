@@ -31,7 +31,10 @@ class VaultlyAutofillActivity : ReactActivity() {
     private set
   var saveUsername: String? = null
     private set
-  var savePassword: String? = null
+  /** Every password typed into the form, and what the page says each is for ("new", "current" or ""). */
+  var savePasswords: Array<String> = emptyArray()
+    private set
+  var savePasswordHints: Array<String> = emptyArray()
     private set
   private var usernameId: AutofillId? = null
   private var passwordId: AutofillId? = null
@@ -47,7 +50,8 @@ class VaultlyAutofillActivity : ReactActivity() {
     mode = intent.getStringExtra(EXTRA_MODE) ?: MODE_FILL
     usernameKind = intent.getStringExtra(EXTRA_USERNAME_KIND)
     saveUsername = intent.getStringExtra(EXTRA_SAVE_USERNAME)
-    savePassword = intent.getStringExtra(EXTRA_SAVE_PASSWORD)
+    savePasswords = intent.getStringArrayExtra(EXTRA_SAVE_PASSWORDS) ?: emptyArray()
+    savePasswordHints = intent.getStringArrayExtra(EXTRA_SAVE_PASSWORD_HINTS) ?: emptyArray()
     @Suppress("DEPRECATION")
     usernameId = intent.getParcelableExtra(EXTRA_USERNAME_ID)
     @Suppress("DEPRECATION")
@@ -85,7 +89,8 @@ class VaultlyAutofillActivity : ReactActivity() {
     const val MODE_SAVE = "save"
     const val EXTRA_MODE = "vaultly.mode"
     const val EXTRA_SAVE_USERNAME = "vaultly.saveUsername"
-    const val EXTRA_SAVE_PASSWORD = "vaultly.savePassword"
+    const val EXTRA_SAVE_PASSWORDS = "vaultly.savePasswords"
+    const val EXTRA_SAVE_PASSWORD_HINTS = "vaultly.savePasswordHints"
     const val EXTRA_USERNAME_KIND = "vaultly.usernameKind"
     const val EXTRA_PACKAGE = "vaultly.targetPackage"
     const val EXTRA_DOMAIN = "vaultly.targetDomain"

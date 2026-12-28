@@ -86,7 +86,7 @@ function AutofillFlow() {
       target={target}
       username={request?.username ?? ""}
       usernameKind={request?.usernameKind ?? null}
-      password={request?.password ?? ""}
+      passwords={request?.passwords ?? []}
     />
   ) : (
     <PickLogin target={target} kind={request?.usernameKind ?? null} />

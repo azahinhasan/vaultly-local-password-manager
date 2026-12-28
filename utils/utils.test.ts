@@ -798,3 +798,39 @@ test("addresses from pages: complete ones only, and not offered when already sav
   assert.equal(addressFromPage("x"), null);
   assert.deepEqual(addressFromPage({ line1: " 1 A St ", city: "B", region: "", phone: 5, cvv: "123" }), { line1: "1 A St", city: "B" });
 });
+
+import { loginToUpdate, pickPasswords, type PasswordField } from "./autofill-match.ts";
+
+test("change-password forms: the new password is picked, not the current one", () => {
+  const f = (value: string, hint: PasswordField["hint"] = null): PasswordField => ({ value, hint });
+  const change = { password: "new", current: "old" };
+  assert.deepEqual(pickPasswords([f("old"), f("new"), f("new")]), change);
+  assert.deepEqual(pickPasswords([f("old"), f("new")]), change);
+  assert.deepEqual(pickPasswords([f("old", "current"), f("new", "new"), f("new", "new")]), change);
+  assert.deepEqual(pickPasswords([f("new", "new"), f("new", "new"), f("old", "current")]), change); // any order when labelled
+  assert.deepEqual(pickPasswords([f("old"), f("new", "new"), f("new")]), change);
+  assert.deepEqual(pickPasswords([f("only", "current"), f("", "new")]), { password: "only" }); // a login
+  assert.deepEqual(pickPasswords([f("a"), f("a")]), { password: "a" }); // sign-up or reset
+  assert.deepEqual(pickPasswords([f("a", "new"), f("a", "new")]), { password: "a" });
+  assert.equal(pickPasswords([f("old"), f("new"), f("typo")]), null);
+  assert.equal(pickPasswords([f("old", "current"), f("new", "new"), f("typo", "new")]), null);
+  assert.equal(pickPasswords([f("")]), null);
+});
+
+test("the login to update: by name, else by its current password, else the user is asked", () => {
+  const fb = { webDomain: "accountscenter.facebook.com", packageName: null };
+  const a = { platform: "Facebook", email: "a@x.com", password: "one" };
+  const b = { platform: "Facebook", email: "b@x.com", password: "two" };
+  const other = { platform: "Netflix", email: "a@x.com", password: "one" };
+  const find = (username: string, password: string, current?: string, all = [a, b, other]) =>
+    loginToUpdate(all, fb, { username, password, current }, PLATFORM_TARGETS);
+  assert.deepEqual(find("a@x.com", "new"), { entry: a, choices: [] });
+  assert.deepEqual(find("", "new", "two"), { entry: b, choices: [] });
+  assert.deepEqual(find("search text", "new", "two"), { entry: b, choices: [] });
+  assert.deepEqual(find("", "new", "unknown"), { choices: [a, b] }); // never another site's login
+  assert.deepEqual(find("", "new", "one", [a, { ...b, password: "one" }, other]).choices.length, 2);
+  assert.deepEqual(find("", "new"), { choices: [a, b] }); // reset form
+  assert.deepEqual(find("", "two"), { entry: b, choices: [] }); // already saved
+  assert.deepEqual(find("c@x.com", "new"), { choices: [] }); // a new account
+  assert.deepEqual(find("", "new", "old", []), { choices: [] });
+});
