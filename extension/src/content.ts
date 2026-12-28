@@ -1,5 +1,6 @@
 import { generatePassword } from "../../utils/password.ts";
 import { send } from "./send.ts";
+import { applyTheme, savedTheme, themeFrom } from "./theme.ts";
 
 // Runs inside web pages: shows the fill dropdown on login fields and the
 // "Save to Vaultly?" bar after a login. The UI lives in a closed shadow root so
@@ -25,26 +26,27 @@ root.append(
     "style",
     "",
     `:host { all: initial; }
-  /* The app's AMOLED mono theme, as in popup.css. */
-  .box { --bg: #000000; --text: #FFFFFF; --muted: #ABABAB; --surface: #121212; --accent: #C9C9C9; --on-accent: #111111; --soft: #3D3D3D; --on-soft: #FFFFFF; --primary: #C9C9C9; --on-primary: #111111; --chip: #262626; --danger: #FF9C85;
-    box-sizing: border-box; position: fixed; z-index: 2147483647; font: 500 14px/1.35 system-ui, sans-serif; color: var(--text); color-scheme: dark;
-    /* The black ring and thin grey line keep it apart from a page of any colour. */
-    background: var(--surface); border: 4px solid var(--bg); box-shadow: 0 0 0 1px #525252; border-radius: 20px; overflow: hidden; }
-  .row { display: block; width: 100%; padding: 7px 10px; border: 0; border-radius: 11px; background: none; text-align: left;
+  /* Light and AMOLED mono, as in popup.css. */
+  .box { --bg: light-dark(#EFEFEF, #000000); --text: light-dark(#111111, #FFFFFF); --muted: light-dark(#5C5C5C, #ABABAB); --surface: light-dark(#FFFFFF, #1F1F1F); --accent: light-dark(#D0D0D0, #C9C9C9); --on-accent: #111111; --soft: light-dark(#DEDEDE, #474747); --on-soft: light-dark(#111111, #FFFFFF); --primary: light-dark(#262626, #C9C9C9); --on-primary: light-dark(#FFFFFF, #111111); --chip: light-dark(#EAEAEA, #363636); --danger: light-dark(#A3260B, #FF9C85); --line: light-dark(#A3A3A3, #525252);
+    box-sizing: border-box; position: fixed; z-index: 2147483647; font: 500 14px/1.35 system-ui, sans-serif; color: var(--text); color-scheme: light dark;
+    /* The ring and thin grey line keep it apart from a page of any colour. */
+    background: var(--surface); border: 4px solid var(--bg); box-shadow: 0 0 0 1px var(--line); border-radius: 20px; overflow: hidden; }
+  .row { display: block; width: 100%; padding: 4px 10px; border: 0; background: none; text-align: left;
     cursor: pointer; font: inherit; color: inherit; }
-  /* Rows are 50px (7+18+18+7), so 5 show and the rest scroll. */
-  .drop { border-radius: 15px; max-height: 258px; overflow-y: auto; overscroll-behavior: contain; }
+  /* Lines up with the field: square, and its outline is inside its width.
+     Rows are 44px (4+18+18+4), so 5 show and the rest scroll. */
+  .drop { border: 1px solid var(--line); border-radius: 0; box-shadow: none; max-height: 222px; overflow-y: auto; overscroll-behavior: contain; }
   .drop::-webkit-scrollbar { width: 10px; }
   .drop::-webkit-scrollbar-track { background: transparent; }
   .drop::-webkit-scrollbar-thumb { min-height: 40px; border: 3px solid transparent; border-radius: 5px; background: var(--muted) content-box; }
-  .drop::-webkit-scrollbar-thumb:hover { background-color: var(--accent); }
+  .drop::-webkit-scrollbar-thumb:hover { background-color: var(--text); }
   .row b, .row span { display: block; line-height: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .row b { font-weight: 700; }
   .row span, .note { color: var(--muted); }
   .row:hover, .row:focus { background: var(--soft); color: var(--on-soft); outline: none; }
   .row:hover span, .row:focus span { color: inherit; }
   .dots { letter-spacing: 1px; }
-  .note { padding: 10px 12px; }
+  .note { padding: 6px 10px; }
   .bar { top: 16px; right: 16px; width: 372px; max-width: calc(100vw - 32px); padding: 14px; animation: slide-in .25s ease-out; }
   .bar.leaving { animation: slide-out .25s ease-in forwards; }
   .warn { left: max(16px, calc(50% - 206px)); right: auto; width: 412px; border-color: var(--danger); }
@@ -76,6 +78,10 @@ root.append(
   bar,
   warn,
 );
+savedTheme().then((t) => applyTheme(t, drop, bar, warn), () => {});
+chrome.storage.onChanged.addListener((changes, area) => {
+  if (area === "local" && changes.theme) applyTheme(themeFrom(changes.theme.newValue), drop, bar, warn);
+});
 const mount = () => host.isConnected || document.documentElement.append(host);
 
 // ---- finding login fields ----
@@ -148,26 +154,53 @@ const NAME_ROLES: [RegExp, Role][] = [
   [/expir|exp.?date|mm.?.?yy/i, "ccExp"],
   [/name.?on.?card|card.?holder|cc.?name|holder.?name/i, "ccName"],
   [/address.?(line)?.?2|apartment|suite|\bapt\b/i, "line2"],
-  [/street|address.?(line)?.?1|^address$|addr1/i, "line1"],
+  [/street|address.?(line)?.?1|^((home|full|shipping|billing|mailing|delivery) )?address$|addr1/i, "line1"],
   [/city|town|locality/i, "city"],
   [/zip|postal|postcode/i, "postal"],
   [/\bstate\b|province|region|division|county/i, "region"],
   [/country/i, "country"],
 ];
+// Trusted only in a form that also asks for an address: login and contact forms have these too.
+const CONTACT_ROLES: [RegExp, Role][] = [
+  [/^(first|given) ?name$/i, "givenName"],
+  [/^(last|family) ?name$|^surname$/i, "familyName"],
+  [/^((full|your|shipping|billing|recipient) ?)?name$/i, "name"],
+  [/^((shipping|billing|contact) )?(tele)?phone( ?number)?$|^mobile( ?number)?$|^tel$/i, "tel"],
+  [/^((shipping|billing|contact|your) )?e ?mail( address)?$/i, "email"],
+];
 const CARD_ROLES = new Set<Role>(["ccNumber", "ccName", "ccExp", "ccExpMonth", "ccExpYear", "ccCsc"]);
 const ADDRESS_CORE = new Set<Role>(["line1", "line2", "city", "region", "postal", "country"]);
+
+/** What the page calls a field, one name each, in plain words: "shippingState" and "shipping_state" are "shipping State/state". */
+const fieldNames = (f: Field) =>
+  [f.name, f.id, f.getAttribute("placeholder"), f.getAttribute("aria-label")]
+    .map((n) => (n ?? "").replace(/([a-z])([A-Z])/g, "$1 $2").replace(/[_\-.[\]\s]+/g, " ").replace(/[*:]/g, "").trim())
+    .filter(Boolean);
+const labelText = (f: Field) => {
+  const l = f.labels?.[0];
+  // Only the label's own words: a label around a <select> also contains its options.
+  const text = l ? [...l.childNodes].filter((n) => !(n instanceof HTMLSelectElement)).map((n) => n.textContent).join(" ") : "";
+  return text.replace(/[*:]/g, "").replace(/\s+/g, " ").trim();
+};
+const contactRole = (f: Field) => (f.type === "password" ? null : roleIn(CONTACT_ROLES, [...fieldNames(f), labelText(f)]));
+const roleIn = (roles: [RegExp, Role][], names: string[]) => roles.find(([re]) => names.some((n) => re.test(n)))?.[1] ?? null;
 
 function roleOf(f: Field): Role | null {
   if (f instanceof HTMLInputElement && (f.type === "password" || f.type === "hidden")) return null;
   const tokens = (f.getAttribute("autocomplete") ?? "").toLowerCase().split(/\s+/);
   for (const t of tokens.reverse()) if (AUTOCOMPLETE_ROLES[t]) return AUTOCOMPLETE_ROLES[t];
-  const label = `${f.name} ${f.id} ${f.getAttribute("placeholder") ?? ""} ${f.getAttribute("aria-label") ?? ""}`;
-  return NAME_ROLES.find(([re]) => re.test(label))?.[1] ?? null;
+  const role = roleIn(NAME_ROLES, fieldNames(f));
+  if (role) return role;
+  // The visible label counts for addresses only: "Security code" is as often a 2FA code as a card's.
+  const label = labelText(f);
+  const byLabel = label.length <= 40 ? roleIn(NAME_ROLES, [label]) : null;
+  return byLabel && ADDRESS_CORE.has(byLabel) ? byLabel : null;
 }
 
 /** What a focused field asks for: a card, an address, or neither. */
 function itemKindFor(f: Field): "card" | "address" | null {
-  const role = roleOf(f);
+  // With a password in the form it's a sign-up: its email field is for the login.
+  const role = roleOf(f) ?? (passwordIn(scopeOf(f)) ? null : contactRole(f));
   if (!role) return null;
   if (CARD_ROLES.has(role)) return "card";
   if (ADDRESS_CORE.has(role)) return "address";
@@ -201,7 +234,7 @@ function fillItemFields(from: Field, data: { card?: CardFill; address?: AddressF
   const c = data.card;
   const a = data.address;
   for (const f of fields) {
-    const role = roleOf(f);
+    const role = roleOf(f) ?? (a ? contactRole(f) : null);
     if (c && role && CARD_ROLES.has(role)) {
       const mm = (c.expMonth ?? "").padStart(2, "0");
       const yyyy = c.expYear ?? "";
@@ -260,12 +293,25 @@ const hideDrop = () => {
   anchor = null;
 };
 
-function placeDrop(field: HTMLInputElement) {
+/** The box the user sees as the field: often a bordered wrapper around a borderless input. */
+function fieldBox(field: HTMLInputElement): DOMRect {
   const r = field.getBoundingClientRect();
+  const bordered = (e: Element) => parseFloat(getComputedStyle(e).borderBottomWidth) > 0;
+  let e: Element | null = field;
+  for (let i = 0; i < 4 && e; i++, e = e.parentElement) {
+    const box = e.getBoundingClientRect();
+    if (box.height > r.height + 40) break; // a form or card, not the field
+    if (bordered(e)) return box;
+  }
+  return r;
+}
+
+function placeDrop(field: HTMLInputElement) {
+  const r = fieldBox(field);
   Object.assign(drop.style, {
-    top: `${r.bottom + 4}px`,
+    top: `${r.bottom}px`,
     left: `${r.left}px`,
-    width: `${Math.max(r.width, 220)}px`,
+    width: `${r.width < 120 ? 220 : r.width}px`, // one-digit code boxes are too narrow to match
   });
   mount();
   drop.hidden = false;

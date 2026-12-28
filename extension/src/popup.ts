@@ -25,6 +25,7 @@ import {
   lockOption,
 } from "./lock.ts";
 import { send } from "./send.ts";
+import { applyTheme, savedTheme, THEMES, type Theme } from "./theme.ts";
 import { makeEntryPin, type Entry } from "./vault.ts";
 import type { PasswordChange } from "../../utils/password-history.ts";
 import {
@@ -209,9 +210,13 @@ const avatar = (name: string) => {
 const protectedNote = (text: string) => h("span", { class: "with-icon" }, svgIcon(ICONS.lockKeyhole), text);
 /** A search box with its icon, for the top of a list tile. */
 const searchRow = (search: HTMLInputElement) => {
-  search.setAttribute("aria-label", search.placeholder);
+  search.ariaLabel ??= search.placeholder;
   return h("label", { class: "search" }, svgIcon(ICONS.search), search);
 };
+
+/** Top of a section's tile: what's in it, and the button that adds to that section. */
+const listHead = (start: HTMLElement, label: string, onclick: () => void) =>
+  h("div", { class: "list-head" }, start, h("button", { class: "mini add", title: label, ariaLabel: label, onclick }, svgIcon(ICONS.add), "Add"));
 
 async function activeTab() {
   const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
@@ -426,7 +431,7 @@ function sectionTabs(everything: Entry[]) {
     "div",
     { class: "tabs subtabs" },
     ...ITEM_KINDS.map((k) =>
-      tab(`${TAB_LABELS[k]}${count(everything.filter((e) => e.kind === k).length)}`, k === walletKind, () => {
+      tab(TAB_LABELS[k], k === walletKind, () => {
         walletKind = k;
         void listView();
       }),
@@ -454,7 +459,8 @@ async function listView(message = "") {
 
   const search = h("input", {
     type: "search",
-    placeholder: `Search ${entries.length} ${TAB_LABELS[listKind].toLowerCase()}`,
+    placeholder: "Search",
+    ariaLabel: `Search ${TAB_LABELS[listKind].toLowerCase()}`,
   });
   const list = h("div", { class: "list" });
   const hero = h("div", { class: "hero" });
@@ -600,34 +606,30 @@ async function listView(message = "") {
               ? "No matches."
               : listKind === "login"
                 ? "No logins yet. Add one, or import from your browser in Settings."
-                : `No ${TAB_LABELS[listKind].toLowerCase()} yet. Press + to add one.`,
+                : `No ${TAB_LABELS[listKind].toLowerCase()} yet.`,
           ),
     );
   };
   search.oninput = render;
   render();
-  body.append(hero, status, h("div", { class: "tile" }, searchRow(search), list));
+  const add = listHead(searchRow(search), listKind === "note" ? "Add note" : `Add ${KIND_LABELS[listKind].toLowerCase()}`, () =>
+    listKind === "login" ? editView(null, url) : itemView(null, listKind),
+  );
+  body.append(hero, status, h("div", { class: "tile" }, add, list));
 
   show(
-    topBar(
-      iconButton(ICONS.add, listKind === "login" ? "Add a login" : `Add ${KIND_LABELS[listKind].toLowerCase()}`, () =>
-        listKind === "login" ? editView(null, url) : itemView(null, listKind),
-      ),
-      eye,
-      status,
-    ),
+    topBar(eye, status),
     ...sectionTabs(everything),
     body,
   );
 }
 
 /** The list screens' header: name, the given buttons, then health/settings/lock. */
-function topBar(add: HTMLElement, eye: HTMLElement, status: HTMLElement) {
+function topBar(eye: HTMLElement, status: HTMLElement) {
   return h(
     "div",
     { class: "top" },
     h("h1", {}, "Vaultly"),
-    add,
     eye,
     iconButton(ICONS.shield, "Password health", () => void healthView().catch(fail(status))),
     iconButton(ICONS.settings, "Settings", () => void settingsView().catch(fail(status))),
@@ -695,13 +697,13 @@ async function codesView(everything: Entry[], message = "") {
     ...rows.map((r) => r.row),
     rows.length
       ? ""
-      : h("p", { class: "hint" }, "No 2FA codes yet. Press + and pick a login, then paste the setup key the site gives you."),
+      : h("p", { class: "hint" }, "No 2FA codes yet. Press Add and pick a login, then paste the setup key the site gives you."),
   );
   const screen: (Node | string)[] = [
-    topBar(iconButton(ICONS.add, "Add a 2FA code to a login", () => pickLoginForCode(everything)), h("span"), status),
+    topBar(h("span"), status),
     ...sectionTabs(everything),
     status,
-    h("div", { class: "tile" }, list),
+    h("div", { class: "tile" }, listHead(h("b", {}, "2FA codes"), "Add 2FA code", () => pickLoginForCode(everything)), list),
   ];
   show(...screen);
   tick();
@@ -748,7 +750,7 @@ async function generatorView(everything: Entry[]) {
   copy.onclick = () => navigator.clipboard.writeText(output.textContent!).then(() => void (status.textContent = "Password copied"), fail(status));
 
   show(
-    topBar(h("span"), h("span"), status),
+    topBar(h("span"), status),
     ...sectionTabs(everything),
     h("div", { class: "hero" }, output, h("div", { class: "actions" }, copy, again)),
     status,
@@ -768,7 +770,7 @@ async function generatorView(everything: Entry[]) {
   );
 }
 
-/** + on the Authenticator tab: choose which login gets a 2FA key. */
+/** "Add 2FA code" on the Authenticator tab: choose which login gets a 2FA key. */
 function pickLoginForCode(everything: Entry[]) {
   const logins = everything.filter((e) => !e.kind && !e.totp).sort((a, b) => a.platform.localeCompare(b.platform));
   const search = h("input", { type: "search", placeholder: `Search ${logins.length} logins` });
@@ -1486,6 +1488,20 @@ async function healthView() {
   );
 }
 
+/** Applies at once, here and on open web pages. */
+function themePicker(current: Theme) {
+  const label = { system: "System", light: "Light", dark: "Dark" };
+  const tabs = THEMES.map((t) => h("button", { class: "tab", textContent: label[t], onclick: () => pick(t) }));
+  const mark = (theme: Theme) => tabs.forEach((b, i) => b.setAttribute("aria-pressed", String(THEMES[i] === theme)));
+  const pick = (theme: Theme) => {
+    applyTheme(theme, document.documentElement);
+    mark(theme);
+    void chrome.storage.local.set({ theme });
+  };
+  mark(current);
+  return h("div", { class: "tile theme" }, h("b", {}, "Theme"), h("div", { class: "tabs" }, ...tabs));
+}
+
 async function settingsView(backupMessage = "") {
   const status = h("p", { class: "hint" });
 
@@ -1687,6 +1703,7 @@ async function settingsView(backupMessage = "") {
         onclick: () => listView(),
       }),
     ),
+    themePicker(await savedTheme()),
 
     group(
       ICONS.lock,
@@ -2019,4 +2036,7 @@ async function renderSync(box: HTMLElement) {
 const holdPort = (): void =>
   chrome.runtime.connect({ name: "popup" }).onDisconnect.addListener(holdPort);
 holdPort();
-start().catch((e) => show(h("p", { class: "error" }, String(e))));
+savedTheme()
+  .then((t) => applyTheme(t, document.documentElement))
+  .then(start)
+  .catch((e) => show(h("p", { class: "error" }, String(e))));

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { themeFrom } from "./theme.ts";
 import { loginsFromBrowserCsv, parseCsv } from "./csv.ts";
 import { identifierFields, newEntry } from "./entries.ts";
 import { keepUntil, lockOption } from "./lock.ts";
@@ -102,4 +103,10 @@ test("lock choice: unknown falls back to 15 min, days expire, never doesn't", ()
   assert.equal(keepUntil(lockOption("never"), 1000), null);
   assert.equal(lockOption("browser").keepMs, undefined); // stays in session memory only
   assert.ok(lockOption("close").onClose && !lockOption("close").keepMs);
+});
+
+test("theme: unknown or missing choices follow the system", () => {
+  for (const v of [undefined, null, "", "bogus"]) assert.equal(themeFrom(v), "system");
+  assert.equal(themeFrom("light"), "light");
+  assert.equal(themeFrom("dark"), "dark");
 });
