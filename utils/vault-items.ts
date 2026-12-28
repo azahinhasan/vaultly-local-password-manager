@@ -134,6 +134,28 @@ export function itemKey(a: Item): string | null {
   return `${a.kind}\0${norm(a.platform)}\0${norm(a.notes)}`;
 }
 
+/**
+ * The same place for the same person, even if one copy has gaps or writes the
+ * state or country another way ("IL" / "Illinois"). Looser than itemKey: used to
+ * not offer an address that's already saved, never to delete one.
+ */
+export function sameAddress(a: AddressData, b: AddressData): boolean {
+  const norm = (v?: string) => (v ?? "").toLowerCase().replace(/[^\p{L}\p{N}]/gu, "");
+  const agree = (f: keyof AddressData) => !norm(a[f]) || !norm(b[f]) || norm(a[f]) === norm(b[f]);
+  return !!norm(a.line1) && norm(a.line1) === norm(b.line1) && (["fullName", "line2", "city", "postalCode"] as const).every(agree);
+}
+
+/** An address read from a web page, cleaned up; null unless it has a street and a city or postcode. */
+export function addressFromPage(v: unknown): AddressData | null {
+  const raw = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
+  const address: AddressData = {};
+  for (const f of ADDRESS_FIELDS) {
+    const value = raw[f];
+    if (typeof value === "string" && value.trim()) address[f] = value.trim().slice(0, 200);
+  }
+  return address.line1 && (address.city || address.postalCode) ? address : null;
+}
+
 const strings = (v: unknown, required: string[] = []) =>
   !!v &&
   typeof v === "object" &&

@@ -147,6 +147,14 @@ export function classifyIdentifier(value: string): IdentifierKind {
   return "username";
 }
 
+/** "abc@x.com" -> { email }, "+8801…" -> { phone }, otherwise { username }. */
+export function identifierFields(login: string): { username?: string; email?: string; phone?: string } {
+  const v = login.trim();
+  if (!v) return {};
+  const kind = classifyIdentifier(v);
+  return kind === "email" ? { email: v } : kind === "phone" ? { phone: v } : { username: v };
+}
+
 /** What a login form's identifier field asks for ("any" = e.g. "Mobile number or email"). */
 export type FieldKind = IdentifierKind | "any";
 

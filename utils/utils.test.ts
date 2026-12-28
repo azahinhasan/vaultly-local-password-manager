@@ -701,3 +701,100 @@ test("every theme has a launcher icon, and running the plugin twice changes noth
   themeIcons.addIcons(app);
   assert.deepEqual(app, once);
 });
+
+import { parseCsv, readImportFile } from "./import-file.ts";
+import { addressFromPage, sameAddress } from "./vault-items.ts";
+
+test("csv: quotes, escaped quotes, commas and line breaks inside fields", () => {
+  assert.deepEqual(parseCsv('a,b\r\n"x, y","say ""hi""\nthere"\n'), [
+    ["a", "b"],
+    ["x, y", 'say "hi"\nthere'],
+  ]);
+});
+
+/** Without updatedAt, which is the time of the import. */
+const read = (file: string) => {
+  const { entries, invalid } = readImportFile(file);
+  return { invalid, entries: entries.map(({ updatedAt, ...e }) => (assert.ok(updatedAt > 0), e)) };
+};
+
+test("import: browser CSV keeps web and Android app logins, skips empty passwords", () => {
+  const { entries, invalid } = read(
+    "\uFEFFname,url,username,password,note\n" +
+      "github.com,https://github.com/session,me, pw1 ,\n" +
+      "app,android://abc@com.app.one/,me,pw2,\n" +
+      "empty.com,https://empty.com/,me,,\n",
+  );
+  assert.equal(invalid, 1);
+  assert.deepEqual(entries, [
+    { platform: "GitHub", username: "me", password: " pw1 ", website: "github.com" }, // spaces belong to the password
+    { platform: "app", username: "me", password: "pw2", website: "com.app.one" },
+  ]);
+  assert.throws(() => readImportFile("a,b\n1,2"));
+});
+
+test("import: CSV from 1Password, LastPass, Proton Pass, Dashlane, KeePassXC and Bitwarden", () => {
+  const KEY = "JBSWY3DPEHPK3PXP";
+  const one = (csv: string) => read(csv).entries[0];
+  const want = { platform: "My shop", email: "me@x.com", password: 'p,"w', website: "shop.example.com", notes: "hello", totp: { secret: KEY } };
+  const link = `otpauth://totp/Shop:me?secret=${KEY}&issuer=Shop`;
+  assert.deepEqual(one(`Title,Url,Username,Password,OTPAuth,Favorite,Archived,Tags,Notes\nMy shop,https://shop.example.com/in,me@x.com,"p,""w",${link},false,false,,hello`), want);
+  assert.deepEqual(one(`url,username,password,totp,extra,name,grouping,fav\nhttps://shop.example.com,me@x.com,"p,""w",${KEY},hello,My shop,,0`), want);
+  assert.deepEqual(one(`type,name,url,email,username,password,note,totp,createTime,modifyTime\nlogin,My shop,https://shop.example.com,me@x.com,,"p,""w",hello,${link},1,1`), want);
+  assert.deepEqual(one(`username,username2,username3,title,password,note,url,category,otpUrl\nme@x.com,,,My shop,"p,""w",hello,https://shop.example.com,,${link}`), want);
+  assert.deepEqual(one(`"Group","Title","Username","Password","URL","Notes","TOTP"\n"Root","My shop","me@x.com","p,""w","https://shop.example.com","hello","${link}"`), want);
+  assert.deepEqual(
+    one(`folder,favorite,type,name,notes,fields,reprompt,login_uri,login_username,login_password,login_totp\n,,login,My shop,hello,,1,"https://shop.example.com,https://b.com",me@x.com,"p,""w",${KEY}`),
+    { ...want, requirePin: true },
+  );
+  // a LastPass secure note
+  assert.deepEqual(one("url,username,password,totp,extra,name,grouping,fav\nhttp://sn,,,,door 1234,Office,,0"), { kind: "note", platform: "Office", password: "", notes: "door 1234" });
+});
+
+test("import: Bitwarden JSON logins, cards, identities and notes; encrypted and zipped files are refused", () => {
+  const items = [
+    { type: 1, name: "GitHub", notes: null, reprompt: 0, fields: [{ name: "PIN", value: "99", type: 1 }], login: { uris: [{ match: null, uri: "androidapp://com.github.android" }, { match: null, uri: "https://github.com" }], username: "me", password: "pw", totp: "steam://ABC" } },
+    { type: 2, name: "Wifi", notes: "home123", secureNote: { type: 0 } },
+    { type: 3, name: "Visa", card: { cardholderName: "T M", brand: "Visa", number: "4111 1111 1111 1111", expMonth: "4", expYear: "2030", code: "123" } },
+    { type: 4, name: "Me", identity: { firstName: "Testy", middleName: null, lastName: "McTest", address1: "1 Example St", city: "Springfield", postalCode: "62701", ssn: "000" } },
+    { type: 1, name: "Nothing", login: {} },
+    "junk",
+  ];
+  const { entries, invalid } = read(JSON.stringify({ encrypted: false, folders: [], items }));
+  assert.equal(invalid, 2);
+  assert.deepEqual(entries, [
+    { platform: "GitHub", username: "me", password: "pw", website: "github.com", notes: "PIN: 99\n2FA key: steam://ABC" },
+    { kind: "note", platform: "Wifi", password: "", notes: "home123" },
+    { kind: "card", platform: "Visa", password: "", card: { holder: "T M", number: "4111111111111111", expMonth: "04", expYear: "2030", cvv: "123" } },
+    { kind: "address", platform: "Me", password: "", address: { fullName: "Testy McTest", line1: "1 Example St", city: "Springfield", postalCode: "62701" }, notes: "SSN: 000" },
+  ]);
+  assert.throws(() => readImportFile('{"encrypted":true,"passwordProtected":true,"data":"x"}'), /encrypted/);
+  assert.throws(() => readImportFile("PK\u0003\u0004zip"), /zipped/);
+  assert.throws(() => readImportFile('{"vaults":{}}'));
+});
+
+test("import: skipped logins that differ in the file are counted", () => {
+  const vault = [
+    { platform: "Github", username: "me", password: "a", website: "github.com" },
+    { platform: "Shop", username: "me", password: "b" },
+  ];
+  const { toAdd, duplicates, different } = planImport(vault, [
+    { platform: "Work code", username: "me", password: "a", website: "github.com" }, // same login under another name
+    { platform: "Shop", username: "me", password: "b", totp: { secret: "X" } }, // the file has a 2FA key
+    { platform: "Shop", username: "me", password: "new" },
+    { platform: "Work code", username: "me", password: "other", website: "github.com" }, // a different login on that site
+  ]);
+  assert.deepEqual([toAdd.map((e) => e.password), duplicates, different], [["other"], 3, 2]);
+  assert.equal(importSummary(1, 3, 0, 2), "Imported 1 · Already saved 3 (2 differ in the file)");
+});
+
+test("addresses from pages: complete ones only, and not offered when already saved", () => {
+  const saved = { fullName: "Testy McTest", line1: "1 Example Street", line2: "Flat 2", city: "Springfield", region: "Illinois", postalCode: "62701" };
+  assert.equal(sameAddress(saved, { line1: "1 example street,", city: "Springfield", region: "IL" }), true);
+  assert.equal(sameAddress(saved, { ...saved, line2: "Flat 3" }), false);
+  assert.equal(sameAddress(saved, { ...saved, fullName: "Someone Else" }), false);
+  assert.equal(sameAddress({ city: "Springfield" }, { city: "Springfield" }), false);
+  assert.equal(addressFromPage({ line1: "1 Example Street" }), null);
+  assert.equal(addressFromPage("x"), null);
+  assert.deepEqual(addressFromPage({ line1: " 1 A St ", city: "B", region: "", phone: 5, cvv: "123" }), { line1: "1 A St", city: "B" });
+});

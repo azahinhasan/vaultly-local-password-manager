@@ -12,6 +12,8 @@ interface Login {
   email?: string;
   phone?: string;
   password: string;
+  website?: string;
+  totp?: unknown;
 }
 
 const norm = (v?: string) => (v ?? "").trim().toLowerCase();
@@ -52,28 +54,48 @@ export function loginKey(l: Login): string | null {
   return `login\0${platformKey(l.platform)}\0${id}${id ? "" : `\0${l.password}`}`;
 }
 
-/** Splits imported logins into new ones and ones already saved (in the vault or earlier in the file). */
+/** The same login under another name: same site, same username/email/phone and same password. */
+const twinKey = (l: Login) => (!l.kind && l.website && ids(l) ? `twin\0${norm(l.website)}\0${ids(l)}\0${l.password}` : null);
+
+/**
+ * Splits imported logins into new ones and ones already saved (in the vault or
+ * earlier in the file). `different` counts the skipped ones whose file copy has
+ * a password, 2FA key or note the saved one doesn't: the user should check
+ * those before deleting the file.
+ */
 export function planImport<T extends Login>(existing: T[], incoming: T[]) {
   const toAdd: T[] = [];
   let duplicates = 0;
-  const seen = new Set(existing.map(loginKey));
+  let different = 0;
+  const seen = new Map<string, T>();
+  const remember = (l: T) => {
+    for (const k of [loginKey(l), twinKey(l)]) if (k !== null && !seen.has(k)) seen.set(k, l);
+  };
+  existing.forEach(remember);
   for (const login of incoming) {
-    const key = loginKey(login);
-    if (key !== null && seen.has(key)) {
+    const saved = seen.get(loginKey(login) ?? "") ?? seen.get(twinKey(login) ?? "");
+    if (saved) {
       duplicates++;
+      if (saved.password !== login.password || (login.totp && !saved.totp) || (login.notes && !saved.notes)) different++;
     } else {
       toAdd.push(login);
-      seen.add(key);
+      remember(login);
     }
   }
-  return { toAdd, duplicates };
+  return { toAdd, duplicates, different };
 }
 
-/** "Imported 3 · Already saved 2 · Not imported 1 (unreadable)" — zero parts left out except imported. */
-export function importSummary(added: number, duplicates: number, invalid: number): string {
+/** What to do with a readable export file once it's imported. */
+export const deleteFileNote = (different: number) =>
+  different > 0
+    ? "Vaultly kept its own copy of the ones that differ (password, 2FA key or notes). Check them, then delete the file: it isn't encrypted."
+    : "Now delete the file: it isn't encrypted.";
+
+/** "Imported 3 · Already saved 2 (1 differs in the file) · Not imported 1 (unreadable)" — zero parts left out except imported. */
+export function importSummary(added: number, duplicates: number, invalid: number, different = 0): string {
   return [
     `Imported ${added}`,
-    duplicates > 0 && `Already saved ${duplicates}`,
+    duplicates > 0 && `Already saved ${duplicates}${different > 0 ? ` (${different} differ${different === 1 ? "s" : ""} in the file)` : ""}`,
     invalid > 0 && `Not imported ${invalid} (unreadable)`,
   ]
     .filter(Boolean)

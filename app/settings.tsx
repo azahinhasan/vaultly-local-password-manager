@@ -17,14 +17,15 @@ import {
   parseBackupImport,
   parseDecryptedImport,
   parseEncryptedImport,
-  pickJsonFileContent,
+  parseOtherImport,
+  pickImportFileContent,
   type ParsedImport,
 } from "@/utils/vault-export";
 import { BackupCodePrompt, BackupCodeShow } from "@/components/BackupCodeDialogs";
 import { lastBackupAt, loadBackupCode, saveBackupCode, shareBackup } from "@/utils/backup";
 import { backupAge, formatBackupCode, isBackupFile, makeBackupCode, normalizeBackupCode } from "@/utils/recovery-kit";
 import * as Crypto from "expo-crypto";
-import { importSummary, planImport } from "@/utils/import-merge";
+import { deleteFileNote, importSummary, planImport } from "@/utils/import-merge";
 import { forgetAllBrowsers } from "@/utils/browser-sync";
 import {
   loadEncryptedVault,
@@ -240,10 +241,10 @@ export default function SettingsScreen() {
       options: [{ label: "Cancel" }, { label: "Export plain file", destructive: true, onPress: exportPlain }],
     });
 
-  const finishImport = async ({ entries: imported, invalid }: ParsedImport) => {
+  const finishImport = async ({ entries: imported, invalid }: ParsedImport, readable = false) => {
     try {
       const currentEntries = await loadEncryptedVault(vaultKey);
-      const { toAdd, duplicates } = planImport(currentEntries, imported);
+      const { toAdd, duplicates, different } = planImport(currentEntries, imported);
 
       if (toAdd.length > 0) {
         await saveEncryptedVault([...currentEntries, ...toAdd], vaultKey);
@@ -251,7 +252,7 @@ export default function SettingsScreen() {
 
       setDialog({
         title: toAdd.length > 0 ? "Import complete" : "Nothing new to import",
-        message: importSummary(toAdd.length, duplicates, invalid),
+        message: importSummary(toAdd.length, duplicates, invalid, readable ? different : 0) + (readable ? `. ${deleteFileNote(different)}` : ""),
         options: [{ label: "OK" }],
       });
     } catch (e) {
@@ -307,10 +308,10 @@ export default function SettingsScreen() {
     }
   };
 
-  // Works out the kind of file itself: a backup (code), an old PIN-locked export (PIN) or a plain file.
+  // Works out the kind of file itself: a backup (code), an old PIN-locked export (PIN) or a readable file.
   const handleImport = async () => {
     try {
-      const content = await pickJsonFileContent();
+      const content = await pickImportFileContent();
       if (content === null) return;
       if (isBackupFile(content)) {
         const code = await loadBackupCode(vaultKey);
@@ -326,7 +327,9 @@ export default function SettingsScreen() {
         setPendingImportContent(content);
         return;
       }
-      await finishImport(parseDecryptedImport(content));
+      // Vaultly's own plain export is a JSON list; anything else comes from a browser or another manager.
+      const own = content.trimStart().startsWith("[");
+      await finishImport(own ? parseDecryptedImport(content) : parseOtherImport(content), true);
     } catch (e) {
       failDialog("Import failed")(e);
     }
@@ -734,7 +737,7 @@ export default function SettingsScreen() {
         <RowTile>
           <Row icon="list" title="Manage platforms" onPress={() => router.push("/manage-platforms")} chevron />
           <Row icon="key-round" title="Backup code" sub="See it again, or use the one from your browser" onPress={handleBackupCode} chevron />
-          <Row icon="download" title="Restore or import" sub="From a backup, an older export or a plain file" onPress={handleImport} chevron />
+          <Row icon="download" title="Restore or import" sub="From a backup, a browser or another password manager" onPress={handleImport} chevron />
           <Row icon="copy-minus" title="Remove duplicates" onPress={handleRemoveDuplicates} chevron />
           <Row icon="file-text" title="Export plain file" sub="Readable by anyone. Not a safe backup" onPress={handleExport} chevron />
           <Row icon="shield-check" title="Password health" onPress={() => router.push("/health")} chevron />

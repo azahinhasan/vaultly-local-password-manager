@@ -30,7 +30,7 @@ A free, offline password manager for Android, with a browser extension for Chrom
 ### Autofill
 
 - **On Android:** fills logins in Chrome and other apps, and offers to save new ones.
-- **In the browser:** the extension fills logins, cards, addresses and 2FA codes, and offers to save new logins.
+- **In the browser:** the extension fills logins, cards, addresses and 2FA codes, and offers to save new logins and addresses.
 - **Strong passwords on sign-up:** the extension suggests one on sign-up and change-password forms.
 - **Fake-site warning:** the extension warns when a site imitates a real one (for example `faceb00k.com`), and never fills or saves logins there.
 
@@ -43,7 +43,7 @@ A free, offline password manager for Android, with a browser extension for Chrom
 ### Your data
 
 - **Emergency kit:** back up your vault as a file locked with a backup code you write down. It restores on a new phone or in the browser, and Vaultly reminds you when a backup is due.
-- **Moving from a browser:** import logins exported from your browser, with duplicates skipped.
+- **Moving to Vaultly:** import from a browser, 1Password, LastPass, Proton Pass, Dashlane or KeePassXC (CSV), or from Bitwarden (JSON or CSV). It works in the app and the extension, and duplicates are skipped.
 - **Remove duplicates:** cleans up repeated copies of the same account on either side.
 - **Themes:** 13 colour themes, light, dark and AMOLED black, or follow the phone.
 

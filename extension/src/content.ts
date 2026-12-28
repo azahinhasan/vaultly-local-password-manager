@@ -54,6 +54,7 @@ root.append(
   .warn .head p b { display: block; color: var(--danger); font-size: 16px; font-weight: 700; margin-bottom: 4px; }
   .head { display: flex; align-items: flex-start; gap: 8px; margin-bottom: 12px; }
   .head p { flex: 1; margin: 0; font-size: 15px; font-weight: 700; overflow-wrap: anywhere; }
+  .sub { display: block; margin-top: 4px; font-weight: 500; font-size: 14px; color: var(--muted); }
   .x { flex: none; width: 32px; height: 32px; margin: -6px -6px 0 0; border: 0; border-radius: 11px; background: none;
     font: 700 20px/1 system-ui; color: var(--text); cursor: pointer; }
   .x:hover { background: var(--chip); }
@@ -563,16 +564,59 @@ function capture(from: Element) {
     .catch(() => {});
 }
 
+let lastAddress = "";
+
+/** Offers to save a typed address. Card and password fields are never read. */
+function captureAddress(from: Element) {
+  const scope = scopeOf(from);
+  const typed: Partial<Record<Role, string>> = {};
+  let streets = 0;
+  for (const f of scope.querySelectorAll<Field>("input, select")) {
+    if (!visible(f) || f.disabled) continue;
+    const role = roleOf(f) ?? contactRole(f);
+    if (!role || CARD_ROLES.has(role)) continue;
+    if (role === "line1" && ++streets > 1) break; // a second address (billing) starts here: don't mix the two
+    // A list's text ("Illinois") says more than its value ("IL"); no value means nothing was chosen.
+    const value = f instanceof HTMLSelectElement ? f.value && (f.selectedOptions[0]?.text ?? "") : f.value;
+    typed[role] ||= value.trim();
+  }
+  if (!typed.line1 || !(typed.city || typed.postal)) return;
+  const address: AddressFill = {
+    fullName: typed.name || [typed.givenName, typed.familyName].filter(Boolean).join(" "),
+    line1: typed.line1, line2: typed.line2, city: typed.city, region: typed.region,
+    postalCode: typed.postal, country: typed.country, phone: typed.tel, email: typed.email,
+  };
+  const key = JSON.stringify(address);
+  if (lastAddress === key) return;
+  lastAddress = key;
+  send({ type: "offerAddress", address })
+    .then(() => setTimeout(showSaveBar, 1500))
+    .catch(() => {});
+}
+
+const ADDRESS_SUBMIT_TEXT = /place.?order|\bpay\b|\bship|deliver|check\s?out|use this/i;
 const SUBMIT_TEXT = /log\s?in|sign\s?in|sign\s?up|register|create|join|continue|next|submit|verify|save/i;
-document.addEventListener("submit", (e) => e.target instanceof Element && capture(e.target), true);
+document.addEventListener(
+  "submit",
+  (e) => {
+    if (!(e.target instanceof Element)) return;
+    capture(e.target);
+    captureAddress(e.target);
+  },
+  true,
+);
 document.addEventListener(
   "click",
   (e) => {
     const b = (e.target as Element | null)?.closest?.("button, input[type=submit], [role=button]");
     if (!b) return;
-    const isSubmit =
-      (b as HTMLButtonElement).type === "submit" || SUBMIT_TEXT.test(b.textContent || (b as HTMLInputElement).value || "");
+    const label = b.textContent || (b as HTMLInputElement).value || "";
+    const isSubmit = (b as HTMLButtonElement).type === "submit" || SUBMIT_TEXT.test(label);
     if (isSubmit) capture(b);
+    // A form the browser will refuse to send isn't finished yet.
+    const form = scopeOf(b);
+    const unfinished = form instanceof HTMLFormElement && !form.noValidate && form.matches(":invalid");
+    if ((isSubmit || ADDRESS_SUBMIT_TEXT.test(label)) && !unfinished) captureAddress(b);
   },
   true,
 );
@@ -584,9 +628,11 @@ document.addEventListener(
 
 async function showSaveBar() {
   if (!bar.hidden) return;
-  const p = await send<{ has: boolean; platform?: string; login?: string }>({ type: "pendingSave" }).catch(() => null);
+  const p = await send<{ has: boolean; platform?: string; login?: string; address?: string }>({ type: "pendingSave" }).catch(() => null);
   if (!p?.has) return;
-  const text = el("p", "", `Save ${p.login || "this login"} for ${p.platform} to Vaultly?`);
+  const isAddress = p.address !== undefined;
+  const text = el("p", "", isAddress ? "Save this address to Vaultly?" : `Save ${p.login || "this login"} for ${p.platform} to Vaultly?`);
+  if (isAddress) text.append(el("span", "sub", p.address));
   const x = el("button", "x", "×");
   x.setAttribute("aria-label", "Close");
   const save = el("button", "btn primary", "Save");
@@ -601,18 +647,21 @@ async function showSaveBar() {
     setTimeout(() => {
       bar.hidden = true;
       bar.classList.remove("leaving");
+      void showSaveBar(); // one form can have both a login and an address
     }, 250);
   };
-  const dismiss = (type: "dismissSave" | "neverSave") => () => {
+  const dismiss = (type: "dismissSave" | "neverSave" | "dismissAddress") => () => {
     send({ type }).catch(() => {});
     close();
   };
-  x.onclick = later.onclick = dismiss("dismissSave");
+  x.onclick = later.onclick = dismiss(isAddress ? "dismissAddress" : "dismissSave");
   never.onclick = dismiss("neverSave");
 
   save.onclick = async () => {
     save.disabled = true;
-    const r = await send<{ saved?: boolean; locked?: boolean; updated?: boolean }>({ type: "confirmSave" }).catch(() => null);
+    const r = await send<{ saved?: boolean; locked?: boolean; updated?: boolean }>({
+      type: isAddress ? "confirmAddress" : "confirmSave",
+    }).catch(() => null);
     save.disabled = false;
     if (r?.locked) {
       text.textContent = "Vaultly is locked. Unlock it from the toolbar icon, then press Save again.";
@@ -623,7 +672,7 @@ async function showSaveBar() {
       return;
     }
     const done = el("div", "done");
-    done.append(checkmark(), r.updated ? "Password updated in Vaultly" : "Saved to Vaultly");
+    done.append(checkmark(), r.updated ? "Password updated in Vaultly" : isAddress ? "Address saved to Vaultly" : "Saved to Vaultly");
     bar.replaceChildren(done);
     setTimeout(close, 1800);
   };
@@ -631,7 +680,9 @@ async function showSaveBar() {
   const head = el("div", "head");
   head.append(text, x);
   const actions = el("div", "actions");
-  actions.append(save, later, never);
+  actions.append(save, later);
+  // "Never" would also stop this site's logins from being offered, so it's only on the login question.
+  if (!isAddress) actions.append(never);
   bar.replaceChildren(head, actions);
   mount();
   bar.hidden = false;
@@ -653,4 +704,6 @@ function checkmark() {
 }
 
 showSaveBar();
+// Again a moment later: a page that loads very fast asks before the offer is stored.
+setTimeout(showSaveBar, 1500);
 if (passwordIn(document)) void checkFakeSite();

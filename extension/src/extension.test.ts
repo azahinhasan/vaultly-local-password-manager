@@ -1,8 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { themeFrom } from "./theme.ts";
-import { loginsFromBrowserCsv, parseCsv } from "./csv.ts";
-import { identifierFields, newEntry } from "./entries.ts";
+import { identifierFields } from "../../utils/autofill-match.ts";
+import { newEntry } from "./entries.ts";
 import { keepUntil, lockOption } from "./lock.ts";
 import { createVault, exportKey, importKey, openVault, sealVault, unlockVault } from "./vault.ts";
 
@@ -21,26 +21,6 @@ test("vault: right password opens, wrong password and tampering fail", async () 
 
   // the session copy of the key still opens the vault
   assert.deepEqual(await openVault(sealed, await importKey(await exportKey(key))), [entry]);
-});
-
-test("csv: quotes, escaped quotes, commas and line breaks inside fields", () => {
-  assert.deepEqual(parseCsv('a,b\r\n"x, y","say ""hi""\nthere"\n'), [
-    ["a", "b"],
-    ["x, y", 'say "hi"\nthere'],
-  ]);
-});
-
-test("csv: Chrome export keeps web logins, skips android and empty passwords", () => {
-  const csv =
-    "\uFEFFname,url,username,password,note\n" +
-    "github.com,https://github.com/session,me,pw1,\n" +
-    "app,android://abc@com.app/,me,pw2,\n" +
-    "empty.com,https://empty.com/,me,,\n";
-  const { logins, invalid } = loginsFromBrowserCsv(csv);
-  assert.equal(logins.length, 1);
-  assert.equal(invalid, 2);
-  assert.equal(logins[0].password, "pw1");
-  assert.throws(() => loginsFromBrowserCsv("a,b\n1,2"));
 });
 
 test("new entries: platform from the site, identifier kind, synced by default", () => {

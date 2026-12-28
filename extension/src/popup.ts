@@ -1,6 +1,6 @@
 import { PLATFORM_TARGETS } from "../../constants/platforms.ts";
 import { rankForTarget } from "../../utils/autofill-match.ts";
-import { importSummary } from "../../utils/import-merge.ts";
+import { deleteFileNote, importSummary } from "../../utils/import-merge.ts";
 import {
   CHAR_SETS,
   generateCustomPassword,
@@ -1519,17 +1519,17 @@ async function settingsView(backupMessage = "") {
   const openPage = (path: string) => () =>
     chrome.tabs.create({ url: `chrome://password-manager/${path}` });
 
-  const file = h("input", { type: "file", accept: ".csv,text/csv" });
+  const file = h("input", { type: "file", accept: ".csv,.json,text/csv,application/json" });
   file.onchange = async () => {
     const f = file.files?.[0];
     if (!f) return;
     status.textContent = "Importing…";
-    send<{ added: number; duplicates: number; invalid: number }>({
+    send<{ added: number; duplicates: number; different: number; invalid: number }>({
       type: "import",
-      csv: await f.text(),
+      text: await f.text(),
     }).then(
       (r) =>
-        (status.textContent = `${importSummary(r.added, r.duplicates, r.invalid)}. Now delete the CSV file: it isn't encrypted.`),
+        (status.textContent = `${importSummary(r.added, r.duplicates, r.invalid, r.different)}. ${deleteFileNote(r.different)}`),
       fail(status),
     );
     file.value = ""; // picking the same file again re-runs the import
@@ -1798,11 +1798,11 @@ async function settingsView(backupMessage = "") {
     group(
       ICONS.download,
       "Import & clean up",
-      "From Chrome or Brave (CSV), remove duplicates",
+      "From a browser or another password manager, remove duplicates",
       h(
         "p",
         { class: "hint" },
-        "In the browser's password settings choose Export passwords, then pick the CSV file here. Logins you already have are skipped.",
+        "Export your passwords from the browser or the other manager, then pick the file here: CSV from Chrome, Brave, Edge, 1Password, LastPass, Proton Pass, Dashlane or KeePassXC, JSON or CSV from Bitwarden (JSON also has cards and addresses). Logins you already have are skipped.",
       ),
       file,
       status,

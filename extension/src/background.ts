@@ -12,12 +12,12 @@ import { planImport } from "../../utils/import-merge.ts";
 import { removeDuplicates } from "../../utils/sync-merge.ts";
 import { carryHistory } from "../../utils/password-history.ts";
 import { lookalikeOf, registrable } from "../../utils/phishing.ts";
-import { itemSummary } from "../../utils/vault-items.ts";
+import { addressFromPage, itemSummary, sameAddress, type AddressData } from "../../utils/vault-items.ts";
 import { totpCode } from "../../utils/totp.ts";
 import { formatBackupCode, makeBackupCode, normalizeBackupCode, openBackup, sealBackup } from "../../utils/recovery-kit.ts";
 import { isValidEntryShape } from "../../utils/entry-shape.ts";
 import { buildRegistry, mainPinVictims, type Registry } from "../../utils/self-destruct-policy.ts";
-import { loginsFromBrowserCsv } from "./csv.ts";
+import { readImportFile } from "../../utils/import-file.ts";
 import { DEFAULT_LOCK, keepUntil, lockOption } from "./lock.ts";
 import {
   addTombstones,
@@ -59,9 +59,12 @@ const PAGE_ALLOWED = new Set([
   "fill",
   "askProtectedFill",
   "offerSave",
+  "offerAddress",
   "pendingSave",
   "confirmSave",
   "dismissSave",
+  "confirmAddress",
+  "dismissAddress",
   "neverSave",
   "phishCheck",
   "trustSite",
@@ -75,6 +78,12 @@ interface Pending {
   url: string;
   login: string;
   password: string;
+  at: number;
+}
+/** A typed address, kept apart from a login: one sign-up form can have both. */
+interface PendingAddress {
+  url: string;
+  address: AddressData;
   at: number;
 }
 interface ProtectedFill {
@@ -341,6 +350,7 @@ const pageUrl = (sender: Sender) => {
   return sender.url;
 };
 const pendingKey = (sender: Sender) => `pending_${sender.tab?.id}`;
+const pendingAddressKey = (sender: Sender) => `pendingAddress_${sender.tab?.id}`;
 
 // ---- fake-site warning ----
 const KNOWN_DOMAINS = Object.values(PLATFORM_TARGETS).flatMap((t) => t.domains);
@@ -360,6 +370,12 @@ async function lookalikeFor(url: string, key: CryptoKey | null): Promise<string 
 
 async function getPending(sender: Sender): Promise<Pending | null> {
   const p = (await chrome.storage.session.get(pendingKey(sender)))[pendingKey(sender)] as Pending | undefined;
+  return p && Date.now() - p.at < PENDING_MS ? p : null;
+}
+
+async function getPendingAddress(sender: Sender): Promise<PendingAddress | null> {
+  const k = pendingAddressKey(sender);
+  const p = (await chrome.storage.session.get(k))[k] as PendingAddress | undefined;
   return p && Date.now() - p.at < PENDING_MS ? p : null;
 }
 
@@ -544,13 +560,11 @@ async function handle(msg: Record<string, any>, sender: Sender): Promise<unknown
     case "import": {
       const key = await needKey();
       const entries = await load(key);
-      const { logins, invalid } = loginsFromBrowserCsv(String(msg.csv));
-      const { toAdd, duplicates } = planImport(
-        entries,
-        logins.map((l) => newEntry(l.url, l.username, l.password, l.name)),
-      );
+      const file = readImportFile(String(msg.text));
+      const incoming: Entry[] = file.entries.map((e) => ({ ...e, id: crypto.randomUUID() }));
+      const { toAdd, duplicates, different } = planImport(entries, incoming);
       if (toAdd.length > 0) await save(key, [...entries, ...toAdd]);
-      return { added: toAdd.length, duplicates, invalid };
+      return { added: toAdd.length, duplicates, different, invalid: file.invalid };
     }
 
     case "getBrowserSaving": {
@@ -767,9 +781,44 @@ async function handle(msg: Record<string, any>, sender: Sender): Promise<unknown
       return {};
     }
 
+    case "offerAddress": {
+      const url = pageUrl(sender);
+      const address = addressFromPage(msg.address);
+      if (!address || isNever(url, await neverList())) return {};
+      const key = await getKey(false);
+      if (await lookalikeFor(url, key)) return {};
+      if (key && (await load(key)).some((e) => e.address && sameAddress(e.address, address))) return {}; // already saved
+      const pending: PendingAddress = { url, address, at: Date.now() };
+      await chrome.storage.session.set({ [pendingAddressKey(sender)]: pending });
+      return {};
+    }
+
+    case "confirmAddress": {
+      const p = await getPendingAddress(sender);
+      if (!p) return { saved: false };
+      const key = await getKey();
+      if (!key) return { locked: true };
+      const entries = await load(key);
+      // Checked again: it couldn't be compared if Vaultly was locked when it was typed.
+      if (!entries.some((e) => e.address && sameAddress(e.address, p.address))) {
+        const platform = p.address.fullName || "Address";
+        entries.push({ id: crypto.randomUUID(), kind: "address", platform, password: "", address: p.address, updatedAt: Date.now() });
+        await save(key, entries);
+      }
+      await chrome.storage.session.remove(pendingAddressKey(sender));
+      return { saved: true };
+    }
+
+    case "dismissAddress":
+      await chrome.storage.session.remove(pendingAddressKey(sender));
+      return {};
+
     case "pendingSave": {
       const p = await getPending(sender);
-      if (!p) return { has: false };
+      if (!p) {
+        const a = await getPendingAddress(sender);
+        return a ? { has: true, address: itemSummary({ kind: "address", platform: "", address: a.address }) } : { has: false };
+      }
       const name = guessPlatformName(targetOf(p.url), PLATFORM_TARGETS) || normalizeSite(p.url);
       return { has: true, platform: name, login: p.login };
     }
@@ -816,5 +865,5 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
 });
 
 chrome.tabs.onRemoved.addListener((tabId) => {
-  chrome.storage.session.remove(`pending_${tabId}`);
+  chrome.storage.session.remove([`pending_${tabId}`, `pendingAddress_${tabId}`]);
 });

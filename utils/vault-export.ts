@@ -2,6 +2,7 @@ import { isValidEntryShape as isValidEntry } from "./entry-shape";
 import * as Crypto from "expo-crypto";
 import { File, Paths } from "expo-file-system";
 import * as Sharing from "expo-sharing";
+import { readImportFile } from "./import-file";
 import { deriveVaultKey } from "./pin-utils";
 import { formatBackupCode, normalizeBackupCode, openBackup } from "./recovery-kit";
 import { decryptVault, VaultEntry } from "./vault-storage";
@@ -43,11 +44,11 @@ export async function exportVaultDecrypted(
   await shareAndCleanup(file);
 }
 
-/** Opens a file picker for a JSON file and returns its text content, or null if cancelled. */
-export async function pickJsonFileContent(): Promise<string | null> {
+/** Opens a file picker for a file to import and returns its text content, or null if cancelled. */
+export async function pickImportFileContent(): Promise<string | null> {
   let picked;
   try {
-    picked = await File.pickFileAsync(undefined, "application/json");
+    picked = await File.pickFileAsync() /* any type: phones label CSV files in many ways */;
   } catch {
     return null;
   }
@@ -57,6 +58,7 @@ export async function pickJsonFileContent(): Promise<string | null> {
     return null;
   }
 
+  if (file.size > 20 * 1024 * 1024) throw new Error("That file is too big to be a password export.");
   return file.text();
 }
 
@@ -64,6 +66,12 @@ export interface ParsedImport {
   entries: VaultEntry[];
   /** Entries in the file that couldn't be read (wrong shape). */
   invalid: number;
+}
+
+/** A readable export from a browser or another password manager. */
+export function parseOtherImport(content: string): ParsedImport {
+  const { entries, invalid } = readImportFile(content);
+  return { entries: entries.map((entry) => ({ ...entry, id: Crypto.randomUUID() })), invalid };
 }
 
 /** Keeps the readable entries (with fresh ids); fails only when none are. */
