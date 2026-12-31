@@ -80,6 +80,8 @@ interface Pending {
   password: string;
   /** The password it replaces, from a change-password form. */
   current?: string;
+  /** Made by Vaultly, so the user has no other copy: its question never closes by itself. */
+  generated?: boolean;
   at: number;
 }
 /** A typed address, kept apart from a login: one sign-up form can have both. */
@@ -784,11 +786,14 @@ async function handle(msg: Record<string, any>, sender: Sender): Promise<unknown
       }
       // A password Vaultly just generated is always offered: losing it would lock the user out.
       if (!msg.password || (!msg.generated && isNever(url, await neverList()))) return {};
+      const before = await getPending(sender);
       const pending: Pending = {
         url,
         login: String(msg.login),
         password: String(msg.password),
         ...(msg.current ? { current: String(msg.current) } : {}),
+        // Offered again when the form is sent, then without the mark.
+        generated: !!msg.generated || (!!before?.generated && before.password === msg.password),
         at: Date.now(),
       };
       const key = await getKey();
@@ -844,6 +849,7 @@ async function handle(msg: Record<string, any>, sender: Sender): Promise<unknown
         platform: entry?.platform ?? name,
         login: entry ? label(entry) : p.login,
         update: !!entry,
+        keepOpen: !!p.generated,
         choices: choices.map((e) => ({ id: e.id, platform: e.platform, login: label(e) })),
       };
     }

@@ -41,6 +41,7 @@ root.append(
   .drop::-webkit-scrollbar-track { background: transparent; }
   .drop::-webkit-scrollbar-thumb { min-height: 40px; border: 3px solid transparent; border-radius: 5px; background: var(--muted) content-box; }
   .drop::-webkit-scrollbar-thumb:hover { background-color: var(--text); }
+  .row[hidden] { display: none; }
   .row b, .row span { display: block; line-height: 18px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .row b { font-weight: 700; }
   .row span, .note { color: var(--muted); }
@@ -331,6 +332,27 @@ function placeDrop(field: HTMLInputElement) {
   anchor = field;
 }
 
+// What the user has typed since the suggestions were asked for. Only real key
+// presses count: a page could otherwise try letters and watch the box to guess a saved login.
+let typed = "";
+
+/** Leaves the logins that start with what was typed. Protected ones stay: which login they are isn't known here. */
+function filterDrop() {
+  const rows = [...drop.children] as HTMLElement[];
+  for (const row of rows) row.hidden = row.dataset.login !== undefined && !row.dataset.login.startsWith(typed);
+  drop.hidden = rows.every((row) => row.hidden);
+}
+
+document.addEventListener(
+  "input",
+  (e) => {
+    if (!e.isTrusted || !(e.target instanceof HTMLInputElement) || isPassword(e.target)) return;
+    typed = e.target.value.trim().toLowerCase();
+    if (e.target === anchor) filterDrop();
+  },
+  true,
+);
+
 interface Item {
   id: string;
   platform: string;
@@ -410,12 +432,14 @@ async function showDrop(field: HTMLInputElement) {
         el("span", item.protected ? "" : "dots", item.protected ? "PIN required" : "••••••••••"),
       );
       row.title = item.platform;
+      if (!item.protected && !isPassword(field)) row.dataset.login = item.login.toLowerCase();
       row.addEventListener("pointerdown", (e) => e.preventDefault()); // keep focus in the field
       row.addEventListener("click", () => (item.protected ? askProtected(field, item.id) : fill(field, item.id)));
       drop.append(row);
     }
   } else if (!offerStrong) return hideDrop();
   placeDrop(field);
+  filterDrop(); // the user may have typed while the logins were being fetched
 }
 
 /**
@@ -491,6 +515,7 @@ chrome.runtime.onMessage.addListener((msg, sender) => {
 
 function maybeShow(f: EventTarget | null) {
   if (!(f instanceof HTMLInputElement) || f === anchor) return;
+  typed = ""; // a field that is already filled in still shows every login
   if (isPassword(f)) {
     void checkFakeSite();
     return void showDrop(f);
@@ -509,7 +534,7 @@ document.addEventListener("click", (e) => maybeShow(e.target), true);
 maybeShow(document.activeElement);
 document.addEventListener("focusout", (e) => e.target === anchor && hideDrop(), true);
 document.addEventListener("keydown", (e) => e.key === "Escape" && hideDrop(), true);
-addEventListener("scroll", () => anchor && placeDrop(anchor), true);
+addEventListener("scroll", () => anchor && !drop.hidden && placeDrop(anchor), true);
 addEventListener("resize", hideDrop);
 
 // ---- fake-site warning (once per page, only where a password can be typed) ----
@@ -575,6 +600,7 @@ function capture(from: Element) {
   send<{ lookalike?: string; phished?: boolean }>({ type: "offerSave", login, ...typed })
     .then((r) => {
       if (r?.lookalike) return void (r.phished && showWarning(location.hostname, r.lookalike, true));
+      secondsLeft = BAR_SECONDS; // a second try while the bar is still open
       setTimeout(showSaveBar, 1500);
     })
     .catch(() => {});
@@ -642,11 +668,16 @@ document.addEventListener(
   true,
 );
 
+// The bar closes by itself, as "Not now", after this long without the mouse or focus on it.
+const BAR_SECONDS = 8;
+let secondsLeft = 0;
+let barTimer = 0;
+
 interface Choice { id: string; platform: string; login: string }
 
 async function showSaveBar() {
   if (!bar.hidden) return;
-  const p = await send<{ has: boolean; platform?: string; login?: string; update?: boolean; choices?: Choice[]; address?: string }>({
+  const p = await send<{ has: boolean; platform?: string; login?: string; update?: boolean; keepOpen?: boolean; choices?: Choice[]; address?: string }>({
     type: "pendingSave",
   }).catch(() => null);
   if (!p?.has) return;
@@ -674,6 +705,7 @@ async function showSaveBar() {
   const close = () => {
     if (closing) return;
     closing = true;
+    clearInterval(barTimer);
     bar.classList.add("leaving");
     setTimeout(() => {
       bar.hidden = true;
@@ -690,6 +722,7 @@ async function showSaveBar() {
 
   /** id: the login the user chose, or "new"; only when there was a choice. */
   const confirm = async (id?: string) => {
+    clearInterval(barTimer); // answered: what follows (unlock, PIN) can take longer
     save.disabled = true;
     const r = await send<{ saved?: boolean; locked?: boolean; updated?: boolean; ask?: boolean; needsPin?: boolean; opened?: boolean }>({
       type: isAddress ? "confirmAddress" : "confirmSave",
@@ -740,6 +773,14 @@ async function showSaveBar() {
   bar.replaceChildren(head, actions);
   mount();
   bar.hidden = false;
+
+  clearInterval(barTimer);
+  if (p.keepOpen) return;
+  secondsLeft = BAR_SECONDS;
+  barTimer = window.setInterval(() => {
+    if (document.hidden || bar.matches(":hover, :focus-within")) secondsLeft = BAR_SECONDS;
+    else if (--secondsLeft <= 0) later.click();
+  }, 1000);
 }
 
 /** An animated tick (SVG built without innerHTML; see the Trusted Types note above). */
