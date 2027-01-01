@@ -190,8 +190,9 @@ export function SaveLogin({
       setTimeout(cancelAutofill, 700);
       return;
     }
-    // Replacing a saved password is always confirmed on the form.
-    if (existing || choices.length > 0 || !picked) {
+    // Replacing a saved password is always confirmed on the form. Without a username
+    // the user adds it there, so no nameless login is saved.
+    if (existing || choices.length > 0 || !picked || !username.trim()) {
       setAuto(false);
       return;
     }

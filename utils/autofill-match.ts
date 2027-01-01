@@ -137,6 +137,23 @@ export function findExistingEntry<
   );
 }
 
+const PASSWORD_WORD = /pass.?(word|wd|phrase)|pwd/i;
+const IDENTIFIER_WORD = /e.?mail|user|login|phone|mobile|account|hint|question/i;
+
+/**
+ * True when a plain text box is really a password box: sites show the typed
+ * password this way. Without this it would pass for the username box before the
+ * next password. "userPassword" is one; "passwordResetEmail" and "username" aren't.
+ * The phone's autofill service has the same rule (looksLikePassword).
+ */
+export function looksLikePassword(names: string[]): boolean {
+  const after = (n: string) => n.slice(n.search(PASSWORD_WORD));
+  return (
+    names.some((n) => PASSWORD_WORD.test(n)) &&
+    !names.some((n) => IDENTIFIER_WORD.test(PASSWORD_WORD.test(n) ? after(n) : n))
+  );
+}
+
 /** A filled-in password box; hint: what the page says it's for, if it says. */
 export interface PasswordField {
   value: string;

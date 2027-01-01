@@ -1,4 +1,4 @@
-import { pickPasswords } from "../../utils/autofill-match.ts";
+import { looksLikePassword, pickPasswords } from "../../utils/autofill-match.ts";
 import { generatePassword } from "../../utils/password.ts";
 import { send } from "./send.ts";
 import { applyTheme, savedTheme, themeFrom } from "./theme.ts";
@@ -90,18 +90,24 @@ chrome.storage.onChanged.addListener((changes, area) => {
 const mount = () => host.isConnected || document.documentElement.append(host);
 
 // ---- finding login fields ----
+// A password the site is showing as text ("eye" button) is still a password box,
+// never the username box before the next one.
+const shownPasswords = new WeakSet<Node>();
+new MutationObserver((changes) => {
+  for (const c of changes) if (c.oldValue === "password") shownPasswords.add(c.target);
+}).observe(document, { subtree: true, attributeFilter: ["type"], attributeOldValue: true });
 const isPassword = (e: unknown): boolean =>
-  e instanceof HTMLInputElement && e.type === "password";
+  e instanceof HTMLInputElement &&
+  (e.type === "password" || (e.type === "text" && (shownPasswords.has(e) || looksLikePassword(fieldNames(e)))));
+const passwordsIn = (scope: ParentNode) => [...scope.querySelectorAll("input")].filter(isPassword);
 const visible = (e: HTMLElement) => e.getClientRects().length > 0;
 const scopeOf = (e: Element): ParentNode => (e as HTMLInputElement).form ?? e.closest("form") ?? document;
-const passwordIn = (scope: ParentNode) =>
-  [...scope.querySelectorAll<HTMLInputElement>("input[type=password]")].find(visible) ?? null;
+const passwordIn = (scope: ParentNode) => passwordsIn(scope).find(visible) ?? null;
 const ID_TYPES = ["text", "email", "tel"];
 const looksLikeLogin = (i: HTMLInputElement) =>
   /user|email|login|phone|mobile|account|identifier/i.test(`${i.autocomplete} ${i.name} ${i.id}`);
 
-const visiblePasswords = (scope: ParentNode) =>
-  [...scope.querySelectorAll<HTMLInputElement>("input[type=password]")].filter(visible);
+const visiblePasswords = (scope: ParentNode) => passwordsIn(scope).filter(visible);
 const NEW_PASSWORD_HINT = /new|confirm|create|regist|sign.?up|repeat|retype|again/i;
 
 /**
@@ -123,7 +129,7 @@ function isNewPassword(pw: HTMLInputElement): boolean {
 /** The password to save from this form, and the one it replaces on a change-password form. */
 const typedPasswords = (scope: ParentNode) =>
   pickPasswords(
-    [...scope.querySelectorAll<HTMLInputElement>("input[type=password]")].map((p) => ({
+    passwordsIn(scope).map((p) => ({
       value: p.value,
       hint: /new-password/i.test(p.autocomplete) ? "new" : /current-password/i.test(p.autocomplete) ? "current" : null,
     })),
@@ -132,7 +138,7 @@ const typedPasswords = (scope: ParentNode) =>
 /** The username/email/phone field that goes with a password field: the last visible one before it. */
 function identifierFor(pw: HTMLInputElement | null, scope: ParentNode) {
   const fields = [...scope.querySelectorAll<HTMLInputElement>("input")].filter(
-    (i) => ID_TYPES.includes(i.type) && visible(i),
+    (i) => ID_TYPES.includes(i.type) && !isPassword(i) && visible(i),
   );
   if (!pw) return fields.find(looksLikeLogin) ?? null;
   const before = fields.filter((i) => i.compareDocumentPosition(pw) & Node.DOCUMENT_POSITION_FOLLOWING);
@@ -454,7 +460,6 @@ function useStrongPassword(field: HTMLInputElement) {
   for (const p of targets) setValue(p, password);
   const login = identifierFor(targets[0] ?? field, scope)?.value.trim() ?? "";
   const current = typedPasswords(scope)?.current;
-  lastOffered = [login, password, current].join("\n");
   send({ type: "offerSave", login, password, current, generated: true }).catch(() => {});
   drop.replaceChildren(
     el("div", "note", "Strong password filled in. Vaultly will offer to save it after you sign up."),
@@ -465,7 +470,7 @@ function useStrongPassword(field: HTMLInputElement) {
 /** The login and password fields that go with the field the user picked. */
 function fieldsFor(field: HTMLInputElement) {
   const scope = scopeOf(field);
-  const onPassword = field.type === "password";
+  const onPassword = isPassword(field);
   const pw = onPassword ? field : passwordIn(scope);
   const idField = onPassword ? identifierFor(pw, scope) : field;
   const kind = idField?.type === "email" ? "email" : idField?.type === "tel" ? "phone" : null;
@@ -586,8 +591,10 @@ function showWarning(site: string, real: string, typed: boolean) {
 let lastOffered = "";
 
 function capture(from: Element) {
-  const scope = scopeOf(from);
-  const pw = [...scope.querySelectorAll<HTMLInputElement>("input[type=password]")].find((p) => p.value);
+  // A button that isn't in the password's form (or is in an empty one of its own) still sends it.
+  const own = scopeOf(from);
+  const scope = passwordsIn(own).length > 0 || from instanceof HTMLFormElement ? own : document;
+  const pw = passwordsIn(scope).find((p) => p.value);
   if (!pw) return;
   const typed = typedPasswords(scope);
   if (!typed) return;
@@ -600,8 +607,10 @@ function capture(from: Element) {
   send<{ lookalike?: string; phished?: boolean }>({ type: "offerSave", login, ...typed })
     .then((r) => {
       if (r?.lookalike) return void (r.phished && showWarning(location.hostname, r.lookalike, true));
-      secondsLeft = BAR_SECONDS; // a second try while the bar is still open
-      setTimeout(showSaveBar, 1500);
+      setTimeout(() => {
+        bar.hidden = true; // one still open from an earlier try asks about the old password
+        void showSaveBar();
+      }, 1500);
     })
     .catch(() => {});
 }
@@ -637,7 +646,16 @@ function captureAddress(from: Element) {
 }
 
 const ADDRESS_SUBMIT_TEXT = /place.?order|\bpay\b|\bship|deliver|check\s?out|use this/i;
-const SUBMIT_TEXT = /log\s?in|sign\s?in|sign\s?up|register|create|join|continue|next|submit|verify|save|change|update|reset|confirm|done|\bset\b/i;
+const SUBMIT_TEXT = /log\s?in|sign\s?in|sign\s?up|register|create|join|continue|next|submit|verify|save|change|update|reset|confirm|done|proceed|apply|finish|\b(set|ok|go|send)\b/i;
+
+/** The button a click landed on. Some sites use a link that goes nowhere, or plain text with a hand cursor. */
+function buttonAt(target: Element | null): Element | null {
+  const b = target?.closest?.("button, input[type=submit], input[type=button], input[type=image], [role=button], a, label");
+  if (b) return b.matches("label") || (b.matches("a[href]") && !/^(#|javascript:)/i.test(b.getAttribute("href")!)) ? null : b;
+  const isText = target && !target.matches("input, select, textarea") && (target.textContent ?? "").trim().length <= 30;
+  return isText && getComputedStyle(target).cursor === "pointer" ? target : null;
+}
+
 document.addEventListener(
   "submit",
   (e) => {
@@ -650,11 +668,11 @@ document.addEventListener(
 document.addEventListener(
   "click",
   (e) => {
-    const b = (e.target as Element | null)?.closest?.("button, input[type=submit], [role=button]");
+    const b = buttonAt(e.target as Element | null);
     if (!b) return;
     const label = b.textContent || (b as HTMLInputElement).value || "";
     const isSubmit = (b as HTMLButtonElement).type === "submit" || SUBMIT_TEXT.test(label);
-    if (isSubmit) capture(b);
+    if (isSubmit && (SUBMIT_TEXT.test(label) || passwordsIn(scopeOf(b)).length > 0)) capture(b);
     // A form the browser will refuse to send isn't finished yet.
     const form = scopeOf(b);
     const unfinished = form instanceof HTMLFormElement && !form.noValidate && form.matches(":invalid");

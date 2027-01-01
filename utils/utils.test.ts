@@ -799,7 +799,8 @@ test("addresses from pages: complete ones only, and not offered when already sav
   assert.deepEqual(addressFromPage({ line1: " 1 A St ", city: "B", region: "", phone: 5, cvv: "123" }), { line1: "1 A St", city: "B" });
 });
 
-import { loginToUpdate, pickPasswords, type PasswordField } from "./autofill-match.ts";
+import { loginToUpdate, looksLikePassword,
+  pickPasswords, type PasswordField } from "./autofill-match.ts";
 
 test("change-password forms: the new password is picked, not the current one", () => {
   const f = (value: string, hint: PasswordField["hint"] = null): PasswordField => ({ value, hint });
@@ -833,4 +834,10 @@ test("the login to update: by name, else by its current password, else the user 
   assert.deepEqual(find("", "two"), { entry: b, choices: [] }); // already saved
   assert.deepEqual(find("c@x.com", "new"), { choices: [] }); // a new account
   assert.deepEqual(find("", "new", "old", []), { choices: [] });
+});
+
+test("looksLikePassword: a password shown as text, not a username box", () => {
+  for (const n of ["newPassword", "confirm password", "user_pwd", "userPassword", "passwd2"]) assert.ok(looksLikePassword([n]), n);
+  for (const n of ["username", "email", "passwordResetEmail", "passport", "password hint"]) assert.ok(!looksLikePassword([n]), n);
+  assert.ok(!looksLikePassword(["username", "Username and password"]));
 });
